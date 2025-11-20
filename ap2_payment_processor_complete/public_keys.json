@@ -1,0 +1,8 @@
+{
+  "user": {
+    "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbEWZYSDqFC4dcK/EZvh5ah5jWLBU\nw62n1yHRrmlqKiF752RiK5s4Lb/irLFJlmWVC+ffqUI1dnXEAquBwmOaUQ==\n-----END PUBLIC KEY-----\n"
+  },
+  "merchant": {
+    "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBF9s29XylSgD85NpuOy/dQhVw7A2\naGZYNS6Y5ExLRSY/tb7UZf9duinFLu5akOtqPwlzzVTvHjd271VW7ivsjQ==\n-----END PUBLIC KEY-----\n"
+  }
+}

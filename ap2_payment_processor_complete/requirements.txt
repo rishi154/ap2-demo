@@ -1,0 +1,14 @@
+fastapi>=0.100.0
+uvicorn>=0.20.0
+sqlalchemy>=2.0.0
+pydantic>=2.8.0
+pydantic-settings>=2.0.0
+python-dotenv>=1.0.0
+pytest>=7.0.0
+pytest-asyncio>=0.20.0
+cryptography>=40.0.0
+web3
+eth-account
+eth-keys
+langgraph>=0.0.20
+google-cloud-aiplatform>=1.38.0

@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  processor:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: sqlite:///./ap2_processor.db
+      DEBUG: "true"
+    volumes:
+      - .:/app
