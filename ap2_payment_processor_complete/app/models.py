@@ -59,9 +59,45 @@ class Transaction(Base):
 class User(Base):
     __tablename__ = "users"
 
-    user_id = Column(String, primary_key=True, index=True)
+    did = Column(String, primary_key=True, index=True)  # DID:key identifier
+    user_id = Column(String, index=True, nullable=True)  # Legacy/display name
     public_key = Column(Text, nullable=False)
+    did_document = Column(JSON, nullable=True)  # W3C DID Document
     created_at = Column(DateTime, default=datetime.utcnow)
+
+class Merchant(Base):
+    __tablename__ = "merchants"
+
+    did = Column(String, primary_key=True, index=True)  # DID:key identifier
+    merchant_id = Column(String, index=True, nullable=True)  # Legacy/display name
+    business_name = Column(String, nullable=True)
+    public_key = Column(Text, nullable=False)
+    did_document = Column(JSON, nullable=True)  # W3C DID Document
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class Agent(Base):
+    __tablename__ = "agents"
+
+    did = Column(String, primary_key=True, index=True)  # DID:key identifier
+    agent_id = Column(String, index=True, nullable=True)  # Legacy/display name
+    agent_type = Column(String, nullable=False)  # shopping, merchant, fraud, payment_network
+    public_key = Column(Text, nullable=False)
+    private_key_encrypted = Column(Text, nullable=True)  # Encrypted private key for agent use
+    did_document = Column(JSON, nullable=True)  # W3C DID Document
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+class VerifiableCredential(Base):
+    __tablename__ = "verifiable_credentials"
+    
+    credential_id = Column(String, primary_key=True)
+    issuer_did = Column(String, index=True, nullable=False)
+    subject_did = Column(String, index=True, nullable=False)
+    credential_type = Column(String, index=True, nullable=False)
+    credential_data = Column(JSON, nullable=False)
+    issued_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=True)
+    revoked = Column(Boolean, default=False)
+    revoked_at = Column(DateTime, nullable=True)
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"

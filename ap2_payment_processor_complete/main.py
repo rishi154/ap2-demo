@@ -1,15 +1,20 @@
-"""AP2 Payment Processor Backend - Global Payments Implementation"""
+"""AP2 Payment Processor Backend - Refactored with SRP"""
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 import logging
 import os
-from contextlib import contextmanager
 
 from app.config import settings
-from app.database import init_db, get_db
-from app.routes import mandates_working as mandates, transactions, users, agent, multi_agent
+from app.routes import (
+    transactions, users, 
+    merchants, agents, mandates, 
+    credentials, a2a_agents, multi_agent_a2a,
+    did_resolver, verifiable_credentials, audit, vc_delegation,
+    entity_credentials
+)
+from app.startup import initialize_database, initialize_agents, register_with_a2a
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,41 +35,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include routers
+# Register all routes
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
-app.include_router(agent.router, prefix="/api/v1/agent", tags=["agent"])
-app.include_router(multi_agent.router, prefix="/api/v1/multi-agent", tags=["multi-agent"])
+app.include_router(merchants.router, prefix="/api/v1/merchants", tags=["merchants"])
+app.include_router(agents.router, prefix="/api/v1/agents", tags=["agents"])
+app.include_router(did_resolver.router, prefix="/api/v1", tags=["did-resolution"])
+app.include_router(verifiable_credentials.router, prefix="/api/v1", tags=["verifiable-credentials"])
+app.include_router(vc_delegation.router, prefix="/api/v1/vc", tags=["vc-delegation"])
+app.include_router(entity_credentials.router, tags=["entity-credentials"])
+# A2A-only flow (traditional flow removed for simplicity)
+app.include_router(multi_agent_a2a.router, prefix="/api/v1/multi-agent", tags=["multi-agent-a2a"])
+app.include_router(a2a_agents.router, prefix="/api/v1", tags=["a2a-agents"])
 app.include_router(mandates.router, prefix="/api/v1/mandates", tags=["mandates"])
+app.include_router(credentials.router, prefix="/api/v1/credentials", tags=["credentials"])
 app.include_router(transactions.router, prefix="/api/v1/transactions", tags=["transactions"])
+app.include_router(audit.router, prefix="/api/v1/audit", tags=["audit"])
 
 @app.on_event("startup")
 async def startup_event():
+    """Initialize application on startup"""
     logger.info("Starting AP2 Payment Processor Backend")
-    try:
-        init_db()
-        logger.info("✓ Database initialized successfully")
-        
-        # Seed initial users
-        from app.models import User
-        import json
-        session = get_db().__next__()
-        try:
-            existing_user = session.query(User).filter_by(user_id='user_demo').first()
-            if not existing_user:
-                with open('test_keys.json', 'r') as f:
-                    test_keys = json.load(f)
-                
-                user = User(user_id='user_demo', public_key=test_keys['user']['public_key'])
-                merchant = User(user_id='merchant_demo_001', public_key=test_keys['merchant']['public_key'])
-                session.add(user)
-                session.add(merchant)
-                session.commit()
-                logger.info("✓ Test users seeded successfully")
-        finally:
-            session.close()
-            
-    except Exception as e:
-        logger.error(f"Startup warning: {str(e)}")
+    
+    initialize_database()
+    initialize_agents()
+    await register_with_a2a()
+    
+    logger.info("✓ Use /api/v1/users/generate-keys to register users")
 
 @app.on_event("shutdown")
 async def shutdown_event():
@@ -78,11 +74,13 @@ async def health_check():
         "version": "0.1.0"
     }
 
-# Root route removed to allow static file serving
+@app.get("/")
+async def root():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/index.html")
 
 @app.get("/public_keys.json")
 async def get_public_keys():
-    """Serve public keys only for frontend"""
     import json
     try:
         with open('public_keys.json', 'r') as f:
@@ -90,7 +88,7 @@ async def get_public_keys():
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Public keys not found")
 
-# Mount static files for frontend (after all API routes)
+# Mount static files
 if os.path.exists("../ap2_frontend_updated"):
     app.mount("/", StaticFiles(directory="../ap2_frontend_updated", html=True), name="static")
 

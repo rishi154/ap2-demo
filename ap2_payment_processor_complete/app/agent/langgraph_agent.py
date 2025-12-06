@@ -265,10 +265,10 @@ Respond with ONLY the JSON object, no markdown, no explanation."""
     return state
 
 def create_cart_mandate(state: AgentState) -> AgentState:
-    """Step 4: Create cart mandate with selected product"""
+    """Step 4: Create cart mandate with selected product and VC"""
     logger.info(f"[STEP 4/6] CREATE CART MANDATE - Starting")
     print(f"\n{'='*60}")
-    print(f"🛒 STEP 4: Creating cart mandate")
+    print(f"🛒 STEP 4: Creating cart mandate with VC")
     print(f"{'='*60}")
     
     if state.get('error') or not state.get('selected_product'):
@@ -284,62 +284,164 @@ def create_cart_mandate(state: AgentState) -> AgentState:
     logger.info(f"    Merchant: {product['merchant']}")
     logger.info(f"    User: {state['user_id']}")
     
-    # Create cart mandate with REAL ECDSA signatures
     from datetime import datetime, timedelta
-    from app.crypto_utils import KeyManager, Signer
+    from app.crypto_utils import Signer, KeyManager
+    from app.agent.agent_key_loader import load_agent_keys
+    from app.mandate_storage import MandateStorage
+    from app.services.vc_service import VCService
+    from app.services.scope_enforcement import ScopeEnforcement
+    from app.database import get_db_session
+    from app.models import User, VerifiableCredential
     
     cart_id = f"cart_agent_{state['user_id'][:8]}"
     
-    # Load keys from test_keys.json
-    with open('test_keys.json', 'r') as f:
-        test_keys = json.load(f)
+    try:
+        agent_keys = load_agent_keys("system_shopping_agent")
+        agent_private_key = agent_keys['private_key']
+        agent_did = agent_keys['agent_did']
+        logger.info(f"  ✓ Agent DID: {agent_did[:30]}...")
+    except Exception as e:
+        logger.error(f"  ✗ Agent verification failed: {e}")
+        raise Exception(f"Shopping agent not registered: {e}")
     
-    merchant_private_key = KeyManager.load_private_key(test_keys['merchant']['private_key'])
-    user_private_key = KeyManager.load_private_key(test_keys['user']['private_key'])
+    # Verify agent is certified with required capabilities
+    from app.services.agent_verification import AgentVerification
     
-    # Data to sign
+    is_certified, cert_error = AgentVerification.verify_agent_certified(
+        agent_did,
+        required_capability="payment_authorization"
+    )
+    
+    if not is_certified:
+        logger.error(f"  ✗ Agent certification failed: {cert_error}")
+        state['error'] = f"Agent not certified: {cert_error}"
+        state['status'] = "failed"
+        return state
+    
+    logger.info(f"  ✓ Agent certified for payment_authorization")
+    
+    # Retrieve pre-submitted VC from database
+    # User must have submitted VC via /api/v1/vc/submit-vc endpoint
+    session = get_db_session()
+    try:
+        # Find VC where user is issuer and agent is subject
+        vc_record = session.query(VerifiableCredential).filter_by(
+            issuer_did=state['user_id'],
+            subject_did=agent_did,
+            revoked=False
+        ).first()
+        
+        if not vc_record:
+            logger.error(f"  ✗ No VC found from {state['user_id'][:30]}... to agent")
+            logger.error(f"  ℹ️ User must submit VC via POST /api/v1/vc/submit-vc")
+            raise Exception(f"No authorization VC found. User must submit VC to agent first.")
+        
+        user_vc = vc_record.credential_data
+        logger.info(f"  ✓ Retrieved VC: {user_vc['id']}")
+        logger.info(f"    Issued by: {state['user_id'][:30]}...")
+        logger.info(f"    Subject: {agent_did[:30]}...")
+        
+        # Verify scope
+        is_valid, error = ScopeEnforcement.verify_payment_scope(
+            user_vc, product['price'], product['merchant']
+        )
+        if not is_valid:
+            logger.error(f"  ✗ Scope violation: {error}")
+            state['error'] = f"Payment scope violation: {error}"
+            state['status'] = "failed"
+            return state
+        logger.info(f"  ✓ Payment within authorized scope")
+        
+        # Verify merchant is legitimate
+        from app.services.merchant_verification import MerchantVerification
+        from app.models import Merchant
+        
+        # Look up merchant DID from merchant_id
+        merchant = session.query(Merchant).filter_by(merchant_id=product['merchant']).first()
+        if not merchant:
+            logger.error(f"  ✗ Merchant not found: {product['merchant']}")
+            state['error'] = f"Merchant not found: {product['merchant']}"
+            state['status'] = "failed"
+            return state
+        
+        is_legitimate, merchant_error = MerchantVerification.verify_merchant_legitimate(merchant.did)
+        
+        if not is_legitimate:
+            logger.error(f"  ✗ Merchant verification failed: {merchant_error}")
+            state['error'] = f"Merchant not legitimate: {merchant_error}"
+            state['status'] = "failed"
+            return state
+        
+        logger.info(f"  ✓ Merchant verified as legitimate business")
+        
+    except Exception as e:
+        logger.error(f"  ✗ Failed to retrieve VC: {e}")
+        state['error'] = f"VC retrieval failed: {str(e)}"
+        state['status'] = "failed"
+        return state
+    finally:
+        session.close()
+    
+    # Data to sign (includes VC)
     cart_data = {
         "merchant_id": product['merchant'],
         "user_id": state['user_id'],
+        "agent_did": agent_did,
         "items": [{"product_id": product['id'], "name": product['name'], "price": product['price'], "quantity": 1}],
-        "total_price": product['price']
+        "total_price": product['price'],
+        "agent_credential": user_vc
     }
     
-    # Generate REAL ECDSA signatures
-    merchant_signature = Signer.sign_data(cart_data, merchant_private_key)
-    user_signature = Signer.sign_data(cart_data, user_private_key)
+    # Agent signs on behalf of user (with VC proof)
+    agent_signature = Signer.sign_data(cart_data, agent_private_key)
+    
+    # Store mandate to database
+    try:
+        MandateStorage.store_cart_mandate(
+            mandate_id=cart_id,
+            user_did=state['user_id'],
+            merchant_id=product['merchant'],
+            items=[{"product_id": product['id'], "name": product['name'], "price": product['price'], "quantity": 1}],
+            total_price=product['price'],
+            agent_signature=agent_signature
+        )
+        logger.info(f"  ✓ Cart mandate stored to database: {cart_id}")
+    except Exception as e:
+        logger.error(f"  ✗ Failed to store cart mandate: {e}")
     
     cart_mandate = {
         "mandate_id": cart_id,
         "type": "cart",
         "merchant_id": product['merchant'],
         "user_id": state['user_id'],
+        "agent_did": agent_did,
+        "agent_credential": user_vc,
         "items": [{"product_id": product['id'], "name": product['name'], "price": product['price'], "quantity": 1}],
         "total_price": product['price'],
         "created_at": datetime.now().isoformat(),
         "expires_at": (datetime.now() + timedelta(hours=1)).isoformat(),
-        "signatures": {
-            "merchant": merchant_signature,
-            "user": user_signature,
+        "signature": {
+            "agent": agent_signature,
             "algorithm": "ECDSA-P256-SHA256",
-            "note": "POC: Real ECDSA signatures with agent-delegated keys"
+            "note": "Agent signs with delegated authority via VC"
         }
     }
     
     logger.info(f"  ✓ Cart mandate created: {cart_id}")
-    logger.info(f"    REAL ECDSA signatures generated")
-    logger.info(f"    Merchant sig: {merchant_signature[:32]}...")
-    logger.info(f"    User sig: {user_signature[:32]}...")
+    logger.info(f"    Agent signature: {agent_signature[:32]}...")
+    logger.info(f"    Agent DID: {agent_did[:30]}...")
+    logger.info(f"    VC presented: {user_vc['id']}")
     
     state['cart_mandate_id'] = cart_id
     state['steps'].append({
         "step": "create_cart_mandate",
-        "result": f"Cart mandate with REAL ECDSA signatures: {product['name']}",
+        "result": f"Cart mandate with VC: {product['name']}",
         "cart_id": cart_id,
         "mandate": cart_mandate,
+        "vc_presented": True,
         "status": "success"
     })
-    print(f"✓ Cart mandate created with REAL ECDSA signatures: {cart_id}")
+    print(f"✓ Cart mandate created with VC authorization: {cart_id}")
     
     return state
 
@@ -357,9 +459,17 @@ def authorize_payment(state: AgentState) -> AgentState:
     
     product = state['selected_product']
     
-    # Determine modality based on auto_approve
     from datetime import datetime, timedelta
-    from app.crypto_utils import KeyManager, Signer
+    from app.crypto_utils import Signer
+    from app.agent.agent_key_loader import load_agent_keys
+    from app.mandate_storage import MandateStorage
+    
+    # Verify cart mandate exists before creating payment mandate
+    if not MandateStorage.verify_cart_mandate_exists(state['cart_mandate_id']):
+        logger.error(f"  ✗ Cart mandate not found: {state['cart_mandate_id']}")
+        state['error'] = "Cart mandate not found"
+        state['status'] = "failed"
+        return state
     
     modality = "human_not_present" if state['auto_approve'] else "human_present"
     
@@ -373,56 +483,74 @@ def authorize_payment(state: AgentState) -> AgentState:
     
     payment_id = f"payment_agent_{state['user_id'][:8]}"
     
-    # Load user private key
-    with open('test_keys.json', 'r') as f:
-        test_keys = json.load(f)
-    
-    user_private_key = KeyManager.load_private_key(test_keys['user']['private_key'])
+    try:
+        agent_keys = load_agent_keys("system_shopping_agent")
+        agent_private_key = agent_keys['private_key']
+        agent_did = agent_keys['agent_did']
+        logger.info(f"  ✓ Agent DID verified: {agent_did[:30]}...")
+    except Exception as e:
+        logger.error(f"  ✗ Agent verification failed: {e}")
+        raise Exception(f"Shopping agent not registered: {e}")
     
     # Data to sign
     payment_data = {
         "cart_mandate_id": state['cart_mandate_id'],
         "user_id": state['user_id'],
+        "agent_did": agent_did,
         "amount": product['price'],
         "currency": "USD",
         "modality": modality,
         "credential_ref": "visa_4111"
     }
     
-    # Generate REAL ECDSA signature
-    user_signature = Signer.sign_data(payment_data, user_private_key)
+    # Agent signs with ITS OWN key
+    agent_signature = Signer.sign_data(payment_data, agent_private_key)
+    
+    # Store payment mandate to database
+    try:
+        MandateStorage.store_payment_mandate(
+            mandate_id=payment_id,
+            cart_mandate_id=state['cart_mandate_id'],
+            amount=product['price'],
+            modality=modality,
+            credential_ref="visa_4111"
+        )
+        logger.info(f"  ✓ Payment mandate stored to database: {payment_id}")
+    except Exception as e:
+        logger.error(f"  ✗ Failed to store payment mandate: {e}")
     
     payment_mandate = {
         "mandate_id": payment_id,
         "type": "payment",
         "cart_mandate_id": state['cart_mandate_id'],
         "user_id": state['user_id'],
+        "agent_did": agent_did,
         "amount": product['price'],
         "currency": "USD",
         "modality": modality,
         "credential_ref": "visa_4111",
         "created_at": datetime.now().isoformat(),
         "signature": {
-            "user": user_signature,
+            "agent": agent_signature,
             "algorithm": "ECDSA-P256-SHA256",
-            "note": "POC: Real ECDSA signature with agent-delegated key"
+            "note": "Agent signs with its own DID"
         }
     }
     
     logger.info(f"  ✓ Payment authorized: {payment_id}")
-    logger.info(f"    REAL ECDSA signature generated")
-    logger.info(f"    User sig: {user_signature[:32]}...")
+    logger.info(f"    Agent signature: {agent_signature[:32]}...")
+    logger.info(f"    Agent DID: {agent_did[:30]}...")
     
     state['payment_mandate_id'] = payment_id
     state['steps'].append({
         "step": "create_payment_mandate",
-        "result": f"Payment mandate with REAL ECDSA signature for ${product['price']}",
+        "result": f"Payment mandate signed by agent for ${product['price']}",
         "payment_id": payment_id,
         "mandate": payment_mandate,
         "modality": modality,
         "status": "success"
     })
-    print(f"✓ Payment authorized with REAL ECDSA signature: {payment_id}")
+    print(f"✓ Payment authorized with agent signature: {payment_id}")
     print(f"  Amount: ${product['price']}")
     print(f"  Modality: {modality}")
     

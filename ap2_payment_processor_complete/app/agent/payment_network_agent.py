@@ -28,6 +28,7 @@ class PaymentNetworkState(TypedDict):
     merchant_id: str
     product_name: str
     product_id: str
+    payment_mandate_id: str
     
     # Routing results
     network: str  # 'visa', 'mastercard', 'amex'
@@ -117,6 +118,22 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
     """Send authorization request to payment network"""
     logger.info(f"[PAYMENT NETWORK] Authorizing with {state['network'].upper()}")
     
+    # Verify payment mandate exists
+    payment_mandate_id = state.get('payment_mandate_id')
+    if payment_mandate_id:
+        from app.mandate_storage import MandateStorage
+        if not MandateStorage.verify_payment_mandate_exists(payment_mandate_id):
+            logger.error(f"[PAYMENT NETWORK] Payment mandate not found: {payment_mandate_id}")
+            state['status'] = "declined"
+            state['authorization_result'] = {
+                "network": state['network'],
+                "status": "declined",
+                "error": "Payment mandate not found"
+            }
+            state['steps'].append({"step": "authorize_payment", "result": "Mandate verification failed", "status": "failed"})
+            return state
+        logger.info(f"[PAYMENT NETWORK] ✓ Payment mandate verified: {payment_mandate_id}")
+    
     # Real Global Payments authorization
     try:
         tax_rate = float(os.getenv("DEFAULT_TAX_RATE", "0.01"))  # 1% for testing
@@ -144,6 +161,20 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
             }
             state['status'] = "authorized"
             logger.info(f"[PAYMENT NETWORK] Authorization successful: {gp_result['transaction_id']}")
+            
+            # Audit log
+            from app.audit_logger import AuditLogger
+            AuditLogger.log(
+                action="payment_authorized",
+                entity_type="transaction",
+                entity_id=state['transaction_id'],
+                details={
+                    "amount": state['amount'],
+                    "network": state['network'],
+                    "authorization_code": gp_result['authorization_code'],
+                    "merchant_id": state['merchant_id']
+                }
+            )
         else:
             auth_result = {
                 "network": state['network'],
@@ -152,6 +183,20 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
             }
             state['status'] = "declined"
             logger.error(f"[PAYMENT NETWORK] Authorization failed: {gp_result.get('error')}")
+            
+            # Audit log
+            from app.audit_logger import AuditLogger
+            AuditLogger.log(
+                action="payment_declined",
+                entity_type="transaction",
+                entity_id=state['transaction_id'],
+                details={
+                    "amount": state['amount'],
+                    "network": state['network'],
+                    "error": gp_result.get('error'),
+                    "merchant_id": state['merchant_id']
+                }
+            )
     
     except Exception as e:
         logger.error(f"[PAYMENT NETWORK] Exception: {str(e)}")
@@ -188,7 +233,7 @@ def create_payment_network_agent():
 
 payment_network_agent = create_payment_network_agent()
 
-async def run_payment_network_agent(transaction_id: str, amount: float, currency: str, credential_ref: str, merchant_id: str, product_name: str = None, product_id: str = None):
+async def run_payment_network_agent(transaction_id: str, amount: float, currency: str, credential_ref: str, merchant_id: str, product_name: str = None, product_id: str = None, payment_mandate_id: str = None):
     initial_state = {
         "transaction_id": transaction_id,
         "amount": amount,
@@ -197,6 +242,7 @@ async def run_payment_network_agent(transaction_id: str, amount: float, currency
         "merchant_id": merchant_id,
         "product_name": product_name or "Product",
         "product_id": product_id or "PROD001",
+        "payment_mandate_id": payment_mandate_id,
         "network": "",
         "endpoint": "",
         "routing_decision": {},

@@ -4,7 +4,8 @@ import json
 import os
 
 # Load credentials
-
+AWS_ACCESS_KEY_ID = "AKIA55MVPZY2OXF3O4UJ"
+AWS_SECRET_ACCESS_KEY = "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"
 AWS_REGION = "us-east-1"
 
 print("Testing AWS Bedrock Configuration...")

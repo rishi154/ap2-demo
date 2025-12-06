@@ -12,3 +12,5 @@ eth-account
 eth-keys
 langgraph>=0.0.20
 google-cloud-aiplatform>=1.38.0
+base58>=2.1.1
+httpx>=0.24.0

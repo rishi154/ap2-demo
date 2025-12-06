@@ -33,9 +33,10 @@
             <div class="tabs-container">
                 <button class="tab-btn active" data-tab="demo">Interactive Demo</button>
                 <button class="tab-btn" data-tab="agent">🤖 AI Agent</button>
-                <button class="tab-btn" data-tab="users">User Registration</button>
+                <button class="tab-btn" data-tab="registration">📝 Registration</button>
                 <button class="tab-btn" data-tab="api">API Testing</button>
                 <button class="tab-btn" data-tab="transactions">Transactions</button>
+                <button class="tab-btn" data-tab="audit">📊 Audit Trail</button>
                 <button class="tab-btn" data-tab="docs">Documentation</button>
             </div>
 
@@ -141,22 +142,22 @@
 
                     <!-- Agent Execution Form -->
                     <div class="flow-section" style="background: #f0f9ff; border-left: 4px solid #3b82f6; margin-top: 20px; padding: 24px;">
-                        <h4 style="margin-bottom: 20px;">Execute AI Agent</h4>
+                        <h4 style="margin-bottom: 20px;">🛒 Start Shopping</h4>
                         
-                        <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #374151;">Select User:</label>
+                        <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #374151;">Your Account:</label>
                         <select id="agent-user-selector" style="width: 100%; max-width: 400px; margin-bottom: 20px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px;">
-                            <option value="user_demo">user_demo</option>
+                            <option value="">Loading...</option>
                         </select>
                         
-                        <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #374151;">Shopping Intent:</label>
-                        <input type="text" id="agent-intent" placeholder="What do you want to buy?" 
+                        <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #374151;">What are you looking for?</label>
+                        <input type="text" id="agent-intent" placeholder="e.g., white running shoes" 
                                value="Find white running shoes under 100" style="width: 100%; max-width: 600px; padding: 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
                         
-                        <label style="display: block; margin-bottom: 8px; margin-top: 20px; font-weight: 600; color: #374151;">Max Budget ($):</label>
+                        <label style="display: block; margin-bottom: 8px; margin-top: 20px; font-weight: 600; color: #374151;">Maximum Budget ($):</label>
                         <input type="number" id="agent-budget" value="100" min="0" style="width: 100%; max-width: 200px; padding: 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
                         
-                        <button onclick="runAIAgent()" class="btn btn-primary" style="margin-top: 24px; padding: 12px 24px; font-size: 15px;">
-                            🚀 Run AI Agent
+                        <button onclick="runAIAgentA2A()" class="btn btn-primary" style="margin-top: 24px; padding: 12px 24px; font-size: 15px; background: #3b82f6;">
+                            🛍️ Shop Now
                         </button>
                     </div>
 
@@ -177,59 +178,96 @@
                     </div>
 
                     <!-- How It Works -->
-                    <div class="flow-section" style="background: #fff3cd; border-left: 4px solid #ffc107; margin-top: 20px;">
-                        <h4>🧠 How the AI Agent Works</h4>
-                        <ol style="margin-left: 20px; margin-top: 10px;">
-                            <li><strong>Intent Interpretation:</strong> LLM parses your shopping intent</li>
-                            <li><strong>Product Search:</strong> Searches multiple merchants for matching products</li>
-                            <li><strong>Price Comparison:</strong> LLM compares options and selects best value</li>
-                            <li><strong>Cart Creation:</strong> Creates cart mandate with selected product</li>
-                            <li><strong>Payment Authorization:</strong> Authorizes payment with fraud detection</li>
-                            <li><strong>Transaction Complete:</strong> Finalizes purchase</li>
-                        </ol>
-
+                    <div class="flow-section" style="background: #f3f4f6; border-left: 4px solid #6b7280; margin-top: 20px;">
+                        <h4>💡 How It Works</h4>
+                        <p style="margin-top: 10px; line-height: 1.8; color: #374151;">
+                            Our AI shopping assistant understands your needs, searches for the best products within your budget, 
+                            verifies security, and completes your purchase automatically - all in seconds.
+                        </p>
                     </div>
                 </div>
             </section>
 
-            <!-- Tab 3: User Registration -->
-            <section id="users-tab" class="tab-content">
+            <!-- Tab 3: Unified Registration -->
+            <section id="registration-tab" class="tab-content">
                 <div class="demo-container">
-                    <h3>👤 User Registration</h3>
-                    <p>Register new users with auto-generated ECDSA key pairs</p>
+                    <h3>📝 Registration</h3>
+                    <p>Register users, merchants, and AI agents - all with decentralized identities</p>
 
-                    <!-- Registration Form -->
+                    <!-- User Registration -->
                     <div class="flow-section" style="background: #f0f9ff; border-left: 4px solid #3b82f6; margin-top: 20px;">
-                        <h4>Register New User</h4>
-                        <p style="font-size: 14px; color: #666; margin-bottom: 15px;">Enter a unique user ID to generate keys and register</p>
-                        <input type="text" id="new-user-id" placeholder="Enter new user ID (e.g., alice_123)" style="width: 100%; max-width: 400px;">
-                        <button onclick="registerNewUser()" class="btn btn-primary" style="margin-top: 10px;">🔑 Register & Generate Keys</button>
+                        <h4>👤 Register User</h4>
+                        <p style="font-size: 14px; color: #666; margin-bottom: 15px;">Register a new user with auto-generated ECDSA keys</p>
+                        <input type="text" id="new-user-id" placeholder="User ID (e.g., alice_123)" style="width: 100%; max-width: 400px; margin-bottom: 10px;">
+                        <button onclick="registerNewUser()" class="btn btn-primary">🔑 Register User</button>
                         <div id="registration-result" style="margin-top: 15px;"></div>
                     </div>
 
-                    <!-- Registered Users List -->
+                    <!-- Merchant Registration -->
+                    <div class="flow-section" style="background: #fef3c7; border-left: 4px solid #f59e0b; margin-top: 20px;">
+                        <h4>🏪 Register Merchant</h4>
+                        <p style="font-size: 14px; color: #666; margin-bottom: 15px;">Register a merchant with DID and ECDSA keys</p>
+                        <input type="text" id="new-merchant-id" placeholder="Merchant ID (e.g., store_001)" style="width: 100%; max-width: 300px; margin-bottom: 10px;">
+                        <input type="text" id="new-merchant-name" placeholder="Business Name (e.g., My Store)" style="width: 100%; max-width: 400px; margin-bottom: 10px;">
+                        <button onclick="registerMerchant()" class="btn btn-primary">🔑 Register Merchant</button>
+                        <div id="merchant-registration-result" style="margin-top: 15px;"></div>
+                    </div>
+
+                    <!-- Agent Registration -->
+                    <div class="flow-section" style="background: #dbeafe; border-left: 4px solid #3b82f6; margin-top: 20px;">
+                        <h4>🤖 Register AI Agent</h4>
+                        <p style="font-size: 14px; color: #666; margin-bottom: 15px;">Register an AI agent with DID and ECDSA keys</p>
+                        <input type="text" id="new-agent-id" placeholder="Agent ID (e.g., my_shopping_agent)" style="width: 100%; max-width: 300px; margin-bottom: 10px;">
+                        <select id="new-agent-type" style="width: 100%; max-width: 300px; margin-bottom: 10px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px;">
+                            <option value="shopping">Shopping Agent</option>
+                            <option value="merchant">Merchant Agent</option>
+                            <option value="fraud">Fraud Detection Agent</option>
+                            <option value="payment_network">Payment Network Agent</option>
+                        </select>
+                        <button onclick="registerAgent()" class="btn btn-primary">🔑 Register Agent</button>
+                        <div id="agent-registration-result" style="margin-top: 15px;"></div>
+                    </div>
+
+                    <!-- Registered Entities List -->
                     <div class="flow-section" style="margin-top: 20px;">
-                        <h4>Registered Users</h4>
-                        <div id="registered-users-list">
-                            <p style="color: #666;">Loading registered users...</p>
+                        <h4>📋 Registered Entities</h4>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-top: 15px;">
+                            <div>
+                                <h5 style="color: #10b981; margin-bottom: 10px;">👤 Users</h5>
+                                <div id="users-list" style="background: #ecfdf5; padding: 15px; border-radius: 6px; min-height: 100px;">
+                                    <p style="color: #666; font-size: 14px;">No users registered yet</p>
+                                </div>
+                            </div>
+                            <div>
+                                <h5 style="color: #f59e0b; margin-bottom: 10px;">🏪 Merchants</h5>
+                                <div id="merchants-list" style="background: #fffbeb; padding: 15px; border-radius: 6px; min-height: 100px;">
+                                    <p style="color: #666; font-size: 14px;">No merchants registered yet</p>
+                                </div>
+                            </div>
+                            <div>
+                                <h5 style="color: #3b82f6; margin-bottom: 10px;">🤖 AI Agents</h5>
+                                <div id="agents-list" style="background: #eff6ff; padding: 15px; border-radius: 6px; min-height: 100px;">
+                                    <p style="color: #666; font-size: 14px;">No agents registered yet</p>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Instructions -->
-                    <div class="flow-section" style="background: #fff3cd; border-left: 4px solid #ffc107; margin-top: 20px;">
-                        <h4>ℹ️ How It Works</h4>
-                        <ul style="margin-left: 20px; margin-top: 10px;">
-                            <li>Each user gets a unique ECDSA key pair (P-256 curve)</li>
-                            <li>Private key stored in browser (localStorage)</li>
-                            <li>Public key registered with backend</li>
-                            <li>Keys persist across page refreshes</li>
-                            <li>Use registered users in the Interactive Demo tab</li>
+                    <!-- DID Information -->
+                    <div class="flow-section" style="background: #ecfdf5; border-left: 4px solid #10b981; margin-top: 20px;">
+                        <h4>ℹ️ About DIDs (Decentralized Identifiers)</h4>
+                        <ul style="margin-left: 20px; margin-top: 10px; line-height: 1.8;">
+                            <li><strong>Format:</strong> <code>did:key:z...</code> (W3C compliant)</li>
+                            <li><strong>Self-Sovereign:</strong> Entities control their own identity</li>
+                            <li><strong>Cryptographically Verifiable:</strong> DID derived from public key</li>
+                            <li><strong>No Central Authority:</strong> No blockchain or external resolver needed</li>
+                            <li><strong>Uniform Identity:</strong> Users, merchants, and agents all use DIDs</li>
                         </ul>
                     </div>
                 </div>
             </section>
 
-            <!-- Tab 3: API Testing -->
+            <!-- Tab 5: API Testing -->
             <section id="api-tab" class="tab-content">
                 <div class="api-tester">
                     <h3>🧪 API Testing Console</h3>
@@ -266,6 +304,30 @@
                     <h3>📊 Transaction History</h3>
                     <div id="transactions-list" class="transactions-list">
                         <p class="empty-state">No transactions yet. Start a transaction above!</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tab: Audit Trail -->
+            <section id="audit-tab" class="tab-content">
+                <div class="demo-container">
+                    <h3>📊 Audit Trail</h3>
+                    <p>View complete audit trail of all system events</p>
+                    <div style="margin-top: 20px;">
+                        <a href="audit.html" target="_blank" class="btn btn-primary" style="display: inline-block; padding: 12px 24px; text-decoration: none;">
+                            🔍 Open Audit Trail Viewer
+                        </a>
+                    </div>
+                    <div class="flow-section" style="margin-top: 20px;">
+                        <h4>What's Logged:</h4>
+                        <ul style="margin-left: 20px; line-height: 1.8;">
+                            <li>✅ User registrations</li>
+                            <li>✅ Cart mandate creation</li>
+                            <li>✅ Payment mandate creation</li>
+                            <li>✅ Fraud check results</li>
+                            <li>✅ Payment authorizations</li>
+                            <li>✅ Payment declines</li>
+                        </ul>
                     </div>
                 </div>
             </section>
@@ -343,5 +405,6 @@
     </div>
 
     <script src="app.js"></script>
+    <script src="app_a2a.js"></script>
 </body>
 </html>

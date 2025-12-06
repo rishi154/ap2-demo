@@ -55,12 +55,13 @@ async function generateSignature(data, privateKeyPem) {
 }
 
 // Initialize app
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', async function() {
     initializeTabs();
     checkBackendStatus();
     loadStoredKeys();
     updateRegisteredUsersList();
-    updateAgentUserSelector();
+    await updateAgentUserSelector();
+    loadRegisteredEntities();
 });
 
 // Load stored keys from localStorage
@@ -78,38 +79,66 @@ function updateUserSelector() {
     const selector = document.getElementById('user-selector');
     if (!selector) return;
     
-    // Clear existing options except default
-    selector.innerHTML = '<option value="user_demo">user_demo (default)</option>';
+    selector.innerHTML = '';
     
-    // Add all registered users from stored keys
-    Object.keys(userKeys).forEach(userId => {
-        if (userId !== 'user_demo') {
-            const option = document.createElement('option');
-            option.value = userId;
-            option.textContent = userId;
-            selector.appendChild(option);
-        }
+    const userIds = Object.keys(userKeys);
+    if (userIds.length === 0) {
+        selector.innerHTML = '<option value="">No users registered - Register in Registration tab</option>';
+        return;
+    }
+    
+    userIds.forEach(userId => {
+        const option = document.createElement('option');
+        option.value = userId;
+        option.textContent = userId;
+        selector.appendChild(option);
     });
     
-    // Set selected user
-    selector.value = selectedUserId;
+    if (userIds.length > 0) {
+        selectedUserId = userIds[0];
+        selector.value = selectedUserId;
+    }
 }
 
-// Update agent user selector
-function updateAgentUserSelector() {
+// Update agent user selector from API
+async function updateAgentUserSelector() {
     const selector = document.getElementById('agent-user-selector');
     if (!selector) return;
     
-    selector.innerHTML = '<option value="user_demo">user_demo</option>';
-    
-    Object.keys(userKeys).forEach(userId => {
-        if (userId !== 'user_demo') {
-            const option = document.createElement('option');
-            option.value = userId;
-            option.textContent = userId;
-            selector.appendChild(option);
+    try {
+        console.log('Fetching users from:', `${API_URL}/users/`);
+        const response = await fetch(`${API_URL}/users/`);
+        console.log('Response status:', response.status);
+        if (response.ok) {
+            const result = await response.json();
+            console.log('Users fetched:', result);
+            selector.innerHTML = '';
+            
+            if (result.users && result.users.length > 0) {
+                selector.innerHTML = '';
+                result.users.forEach(user => {
+                    const option = document.createElement('option');
+                    option.value = user.user_id;
+                    option.textContent = user.user_id;
+                    selector.appendChild(option);
+                    
+                    // Store user data
+                    userKeys[user.user_id] = {
+                        did: user.did,
+                        user_id: user.user_id,
+                        public_key: user.public_key
+                    };
+                });
+                console.log('✓ Loaded', result.users.length, 'users into dropdown');
+            } else {
+                selector.innerHTML = '<option value="">No users - Register first</option>';
+                console.log('⚠ No users found');
+            }
         }
-    });
+    } catch (error) {
+        console.error('❌ Failed to load users:', error);
+        selector.innerHTML = '<option value="">Error loading users</option>';
+    }
 }
 
 // Run AI Agent
@@ -117,14 +146,24 @@ async function runAIAgent() {
     const userId = document.getElementById('agent-user-selector').value;
     const intent = document.getElementById('agent-intent').value;
     const budget = parseFloat(document.getElementById('agent-budget').value);
-    const autoApprove = false;  // Always human_present for fraud scoring
+    const autoApprove = false;
+    
+    if (!userId) {
+        alert('Please register a user first in the Registration tab');
+        return;
+    }
     
     if (!intent) {
         alert('Please enter shopping intent');
         return;
     }
     
-    // Show progress
+    const userData = userKeys[userId];
+    if (!userData || !userData.did) {
+        alert('User not found. Please register the user first.');
+        return;
+    }
+    
     document.getElementById('agent-progress').style.display = 'block';
     document.getElementById('agent-result').style.display = 'none';
     document.getElementById('agent-steps').innerHTML = '<p>Starting AI agent...</p>';
@@ -134,7 +173,7 @@ async function runAIAgent() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                user_id: userId,
+                user_did: userData.did,
                 intent: intent,
                 max_price: budget,
                 auto_approve: autoApprove
@@ -377,22 +416,28 @@ function updateRegisteredUsersList() {
             <thead>
                 <tr style="background: #f5f5f5; border-bottom: 2px solid #ddd;">
                     <th style="padding: 10px; text-align: left;">User ID</th>
-                    <th style="padding: 10px; text-align: left;">Keys Stored</th>
+                    <th style="padding: 10px; text-align: left;">Identity</th>
                     <th style="padding: 10px; text-align: left;">Status</th>
                 </tr>
             </thead>
             <tbody>
-                ${uniqueUsers.map(userId => `
+                ${uniqueUsers.map(userId => {
+                    const userData = userKeys[userId];
+                    const hasDid = userData && userData.did;
+                    const shortDid = hasDid ? userData.did.split(':')[2].slice(-8) : '';
+                    return `
                     <tr style="border-bottom: 1px solid #eee;">
                         <td style="padding: 10px; font-family: monospace;">${userId}</td>
-                        <td style="padding: 10px;">${userKeys[userId] ? '✓ Yes' : '✓ Default'}</td>
+                        <td style="padding: 10px; font-size: 11px;">
+                            ${hasDid ? `<span style="background: #ecfdf5; color: #059669; padding: 2px 6px; border-radius: 3px; font-family: monospace;">DID:...${shortDid}</span>` : '<span style="color: #9ca3af;">Legacy</span>'}
+                        </td>
                         <td style="padding: 10px;">
                             <span style="background: #d1fae5; color: #065f46; padding: 3px 8px; border-radius: 3px; font-size: 12px;">
                                 Registered
                             </span>
                         </td>
                     </tr>
-                `).join('')}
+                `}).join('')}
             </tbody>
         </table>
     `;
@@ -430,24 +475,45 @@ async function registerNewUser() {
         const result = await response.json();
         
         if (response.ok) {
-            // Store keys in memory and localStorage
+            // Store keys with DID in memory and localStorage
             userKeys[userId] = {
+                did: result.did,
+                user_id: result.user_id,
                 private_key: result.private_key,
-                public_key: result.public_key
+                public_key: result.public_key,
+                did_document: result.did_document
             };
             saveKeys();
             updateUserSelector(); // Refresh dropdown
             updateAgentUserSelector(); // Refresh agent selector
             updateRegisteredUsersList(); // Refresh users list
             
+            // Extract short DID for display
+            const shortDid = result.did.split(':')[2].slice(-12);
+            
             resultDiv.innerHTML = `
                 <div style="background: #d1fae5; padding: 15px; border-radius: 5px; margin-top: 10px;">
-                    <p style="color: #065f46; font-weight: bold;">✓ User registered successfully!</p>
+                    <p style="color: #065f46; font-weight: bold;">✓ User registered with DID!</p>
                     <p style="color: #065f46;">User ID: <strong>${userId}</strong></p>
-                    <p style="color: #065f46; font-size: 12px;">Keys stored securely in browser. You can now use this user in transactions.</p>
+                    <p style="color: #065f46; font-size: 12px; margin-top: 5px;">
+                        <strong>DID:</strong> <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 10px;">...${shortDid}</code>
+                        <span style="color: #059669; margin-left: 8px;">✓ Decentralized Identity</span>
+                    </p>
+                    <p style="color: #065f46; font-size: 12px; margin-top: 8px;">Keys and DID stored securely in browser. You can now use this user in transactions.</p>
                     <details style="margin-top: 10px;">
-                        <summary style="cursor: pointer; color: #065f46;">View Keys (Keep Private Key Secret!)</summary>
-                        <pre style="background: white; padding: 10px; margin-top: 5px; font-size: 10px; overflow-x: auto;">${JSON.stringify(result, null, 2)}</pre>
+                        <summary style="cursor: pointer; color: #065f46; font-weight: 600;">View Full DID & Keys (Keep Private Key Secret!)</summary>
+                        <div style="background: white; padding: 10px; margin-top: 5px; border-radius: 4px;">
+                            <p style="font-size: 11px; color: #065f46; margin-bottom: 5px;"><strong>Full DID:</strong></p>
+                            <code style="font-size: 10px; word-break: break-all; display: block; margin-bottom: 10px;">${result.did}</code>
+                            <details style="margin-top: 8px;">
+                                <summary style="cursor: pointer; font-size: 11px; color: #065f46;">View DID Document</summary>
+                                <pre style="background: #f9fafb; padding: 8px; margin-top: 5px; font-size: 9px; overflow-x: auto; border-radius: 3px;">${JSON.stringify(result.did_document, null, 2)}</pre>
+                            </details>
+                            <details style="margin-top: 8px;">
+                                <summary style="cursor: pointer; font-size: 11px; color: #dc2626;">View Private Key (KEEP SECRET!)</summary>
+                                <pre style="background: #fee2e2; padding: 8px; margin-top: 5px; font-size: 9px; overflow-x: auto; border-radius: 3px;">${result.private_key}</pre>
+                            </details>
+                        </div>
                     </details>
                 </div>
             `;
@@ -757,6 +823,210 @@ async function testAuthorizationAPI() {
     
     const result = await response.json();
     document.getElementById('auth-api-response').textContent = JSON.stringify(result, null, 2);
+}
+
+// Register merchant with DID
+async function registerMerchant() {
+    const merchantId = document.getElementById('new-merchant-id').value.trim();
+    const businessName = document.getElementById('new-merchant-name').value.trim();
+    const resultDiv = document.getElementById('merchant-registration-result');
+    
+    if (!merchantId) {
+        resultDiv.innerHTML = '<p style="color: red;">Please enter merchant ID</p>';
+        return;
+    }
+    
+    resultDiv.innerHTML = '<p>Generating keys and registering merchant...</p>';
+    
+    try {
+        const response = await fetch(`${API_URL}/merchants/generate-keys?merchant_id=${merchantId}&business_name=${businessName || ''}`, {
+            method: 'POST'
+        });
+        
+        const result = await response.json();
+        
+        if (response.ok) {
+            const shortDid = result.did.split(':')[2].slice(-12);
+            
+            resultDiv.innerHTML = `
+                <div style="background: #fef3c7; padding: 15px; border-radius: 5px; margin-top: 10px; border: 1px solid #f59e0b;">
+                    <p style="color: #92400e; font-weight: bold;">✓ Merchant registered with DID!</p>
+                    <p style="color: #92400e;">Merchant ID: <strong>${result.merchant_id}</strong></p>
+                    <p style="color: #92400e;">Business: <strong>${result.business_name || 'N/A'}</strong></p>
+                    <p style="color: #92400e; font-size: 12px; margin-top: 5px;">
+                        <strong>DID:</strong> <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 10px;">...${shortDid}</code>
+                    </p>
+                    <details style="margin-top: 10px;">
+                        <summary style="cursor: pointer; color: #92400e; font-weight: 600;">View Keys & DID Document</summary>
+                        <pre style="background: white; padding: 10px; margin-top: 5px; font-size: 10px; overflow-x: auto; border-radius: 4px;">${JSON.stringify(result, null, 2)}</pre>
+                    </details>
+                </div>
+            `;
+            
+            document.getElementById('new-merchant-id').value = '';
+            document.getElementById('new-merchant-name').value = '';
+            loadRegisteredEntities();
+        } else {
+            throw new Error(result.detail || 'Registration failed');
+        }
+    } catch (error) {
+        resultDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+    }
+}
+
+// Register AI agent with DID
+async function registerAgent() {
+    const agentId = document.getElementById('new-agent-id').value.trim();
+    const agentType = document.getElementById('new-agent-type').value;
+    const resultDiv = document.getElementById('agent-registration-result');
+    
+    if (!agentId) {
+        resultDiv.innerHTML = '<p style="color: red;">Please enter agent ID</p>';
+        return;
+    }
+    
+    resultDiv.innerHTML = '<p>Generating keys and registering agent...</p>';
+    
+    try {
+        const response = await fetch(`${API_URL}/agents/generate-keys?agent_id=${agentId}&agent_type=${agentType}`, {
+            method: 'POST'
+        });
+        
+        const result = await response.json();
+        
+        if (response.ok) {
+            const shortDid = result.did.split(':')[2].slice(-12);
+            
+            resultDiv.innerHTML = `
+                <div style="background: #dbeafe; padding: 15px; border-radius: 5px; margin-top: 10px; border: 1px solid #3b82f6;">
+                    <p style="color: #1e40af; font-weight: bold;">✓ Agent registered with DID!</p>
+                    <p style="color: #1e40af;">Agent ID: <strong>${result.agent_id}</strong></p>
+                    <p style="color: #1e40af;">Type: <strong>${result.agent_type}</strong></p>
+                    <p style="color: #1e40af; font-size: 12px; margin-top: 5px;">
+                        <strong>DID:</strong> <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 10px;">...${shortDid}</code>
+                    </p>
+                    <details style="margin-top: 10px;">
+                        <summary style="cursor: pointer; color: #1e40af; font-weight: 600;">View Keys & DID Document</summary>
+                        <pre style="background: white; padding: 10px; margin-top: 5px; font-size: 10px; overflow-x: auto; border-radius: 4px;">${JSON.stringify(result, null, 2)}</pre>
+                    </details>
+                </div>
+            `;
+            
+            document.getElementById('new-agent-id').value = '';
+            loadRegisteredEntities();
+        } else {
+            throw new Error(result.detail || 'Registration failed');
+        }
+    } catch (error) {
+        resultDiv.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+    }
+}
+
+// Load registered merchants and agents
+async function loadRegisteredEntities() {
+    // Load users
+    try {
+        const response = await fetch(`${API_URL}/users/`);
+        if (response.ok) {
+            const result = await response.json();
+            const usersList = document.getElementById('users-list');
+            
+            // Update agent user selector with API users
+            if (result.users && result.users.length > 0) {
+                result.users.forEach(user => {
+                    if (!userKeys[user.user_id]) {
+                        userKeys[user.user_id] = {
+                            did: user.did,
+                            user_id: user.user_id,
+                            public_key: user.public_key
+                        };
+                    }
+                });
+                updateAgentUserSelector();
+            }
+            
+            if (result.users && result.users.length > 0) {
+                usersList.innerHTML = result.users.map(user => {
+                    const shortDid = user.did.split(':')[2].slice(-8);
+                    return `
+                        <div style="padding: 10px; margin-bottom: 8px; background: white; border-radius: 4px; border-left: 3px solid #10b981;">
+                            <div style="font-weight: 600; color: #111827;">${user.user_id}</div>
+                            <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
+                                <code style="font-size: 10px;">...${shortDid}</code>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                usersList.innerHTML = '<p style="color: #666; font-size: 14px;">No users registered yet</p>';
+            }
+        }
+    } catch (error) {
+        console.error('Failed to load users:', error);
+    }
+    
+    // Load merchants
+    try {
+        const response = await fetch(`${API_URL}/merchants/`);
+        if (response.ok) {
+            const result = await response.json();
+            const merchantsList = document.getElementById('merchants-list');
+            
+            if (result.merchants && result.merchants.length > 0) {
+                merchantsList.innerHTML = result.merchants.map(merchant => {
+                    const shortDid = merchant.did.split(':')[2].slice(-8);
+                    return `
+                        <div style="padding: 10px; margin-bottom: 8px; background: white; border-radius: 4px; border-left: 3px solid #f59e0b;">
+                            <div style="font-weight: 600; color: #111827;">${merchant.merchant_id}</div>
+                            <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
+                                ${merchant.business_name ? `<span style="color: #92400e;">${merchant.business_name}</span> • ` : ''}
+                                <code style="font-size: 10px;">...${shortDid}</code>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                merchantsList.innerHTML = '<p style="color: #666; font-size: 14px;">No merchants registered yet</p>';
+            }
+        }
+    } catch (error) {
+        console.error('Failed to load merchants:', error);
+    }
+    
+    // Load agents
+    try {
+        const response = await fetch(`${API_URL}/agents/`);
+        if (response.ok) {
+            const result = await response.json();
+            const agentsList = document.getElementById('agents-list');
+            
+            if (result.agents && result.agents.length > 0) {
+                agentsList.innerHTML = result.agents.map(agent => {
+                    const shortDid = agent.did.split(':')[2].slice(-8);
+                    const typeColors = {
+                        shopping: '#10b981',
+                        merchant: '#f59e0b',
+                        fraud: '#ef4444',
+                        payment_network: '#8b5cf6'
+                    };
+                    const color = typeColors[agent.agent_type] || '#6b7280';
+                    return `
+                        <div style="padding: 10px; margin-bottom: 8px; background: white; border-radius: 4px; border-left: 3px solid ${color};">
+                            <div style="font-weight: 600; color: #111827;">${agent.agent_id}</div>
+                            <div style="font-size: 11px; color: #6b7280; margin-top: 2px;">
+                                <span style="background: ${color}20; color: ${color}; padding: 2px 6px; border-radius: 3px; font-weight: 600;">${agent.agent_type}</span>
+                                <code style="margin-left: 8px; font-size: 10px;">...${shortDid}</code>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                agentsList.innerHTML = '<p style="color: #666; font-size: 14px;">No agents registered yet</p>';
+            }
+        }
+    } catch (error) {
+        console.error('Failed to load agents:', error);
+    }
 }
 
 // Backend status check

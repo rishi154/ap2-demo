@@ -25,6 +25,7 @@ class FraudState(TypedDict):
     merchant_id: str
     amount: float
     modality: str
+    cart_mandate_id: str
     user_history: List[dict]
     
     # Analysis results
@@ -77,6 +78,15 @@ def check_patterns(state: FraudState) -> FraudState:
     """Check for known fraud patterns"""
     logger.info(f"[FRAUD] Checking fraud patterns")
     
+    # Verify cart mandate exists (if cart_mandate_id provided)
+    cart_mandate_id = state.get('cart_mandate_id')
+    if cart_mandate_id:
+        from app.mandate_storage import MandateStorage
+        if not MandateStorage.verify_cart_mandate_exists(cart_mandate_id):
+            logger.error(f"[FRAUD] Cart mandate not found: {cart_mandate_id}")
+            state['risk_score'] += 0.5
+            state['risk_factors'].append("Cart mandate missing")
+    
     # Pattern checks
     patterns = []
     
@@ -119,6 +129,21 @@ def make_decision(state: FraudState) -> FraudState:
     
     logger.info(f"[FRAUD] Decision: {state['recommendation']} (risk={state['risk_score']:.2f})")
     
+    # Audit log
+    from app.audit_logger import AuditLogger
+    AuditLogger.log(
+        action="fraud_check_completed",
+        entity_type="transaction",
+        entity_id=state['transaction_id'],
+        details={
+            "recommendation": state['recommendation'],
+            "risk_score": state['risk_score'],
+            "risk_factors": state['risk_factors'],
+            "user_id": state['user_id'],
+            "amount": state['amount']
+        }
+    )
+    
     return state
 
 def create_fraud_agent():
@@ -137,13 +162,14 @@ def create_fraud_agent():
 
 fraud_agent = create_fraud_agent()
 
-async def run_fraud_agent(transaction_id: str, user_id: str, merchant_id: str, amount: float, modality: str):
+async def run_fraud_agent(transaction_id: str, user_id: str, merchant_id: str, amount: float, modality: str, cart_mandate_id: str = None):
     initial_state = {
         "transaction_id": transaction_id,
         "user_id": user_id,
         "merchant_id": merchant_id,
         "amount": amount,
         "modality": modality,
+        "cart_mandate_id": cart_mandate_id,
         "user_history": [],  # Would fetch from DB in production
         "risk_score": 0.0,
         "risk_factors": [],
