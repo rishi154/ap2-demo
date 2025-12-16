@@ -24,6 +24,7 @@ class AgentState(TypedDict):
     auto_approve: bool
     
     # Intermediate states
+    intent_mandate_id: str
     parsed_intent: dict
     products_found: List[dict]
     selected_product: dict
@@ -58,9 +59,82 @@ def call_llm(prompt: str) -> str:
     
     return text
 
+def verify_intent_mandate(state: AgentState) -> AgentState:
+    """Step 0: Verify user has submitted intent mandate"""
+    logger.info(f"[STEP 0/7] VERIFY INTENT MANDATE - Starting")
+    print(f"\n{'='*60}")
+    print(f"🔍 STEP 0: Verifying Intent Mandate")
+    print(f"{'='*60}")
+    
+    from app.database import get_db_session
+    from app.models import IntentMandate
+    from app.crypto_utils import Signer, KeyManager
+    
+    session = get_db_session()
+    try:
+        # Find most recent valid intent mandate for this user
+        intent_mandate = session.query(IntentMandate).filter_by(
+            user_id=state['user_id'],
+            is_valid=True
+        ).order_by(IntentMandate.created_at.desc()).first()
+        
+        if not intent_mandate:
+            error_msg = f"No intent mandate found. User must create intent mandate via POST /api/v1/mandates/intent first."
+            logger.error(f"  ✗ {error_msg}")
+            state['error'] = error_msg
+            state['status'] = "failed"
+            state['steps'].append({"step": "verify_intent_mandate", "result": f"Failed: {error_msg}", "status": "failed"})
+            return state
+        
+        # Verify intent matches
+        if intent_mandate.intent_text != state['intent']:
+            logger.warning(f"  Intent mismatch: mandate='{intent_mandate.intent_text}' vs request='{state['intent']}'")
+        
+        # Verify not expired
+        from datetime import datetime
+        if intent_mandate.expires_at < datetime.utcnow():
+            error_msg = f"Intent mandate expired at {intent_mandate.expires_at}"
+            logger.error(f"  ✗ {error_msg}")
+            state['error'] = error_msg
+            state['status'] = "failed"
+            state['steps'].append({"step": "verify_intent_mandate", "result": f"Failed: {error_msg}", "status": "failed"})
+            return state
+        
+        logger.info(f"  ✓ Intent mandate found: {intent_mandate.id}")
+        logger.info(f"    User: {state['user_id'][:30]}...")
+        logger.info(f"    Intent: {intent_mandate.intent_text}")
+        logger.info(f"    Signature: {intent_mandate.signature[:32]}...")
+        logger.info(f"    Created: {intent_mandate.created_at}")
+        logger.info(f"    Expires: {intent_mandate.expires_at}")
+        
+        state['intent_mandate_id'] = intent_mandate.id
+        state['steps'].append({
+            "step": "verify_intent_mandate",
+            "result": f"Intent mandate verified",
+            "intent_id": intent_mandate.id,
+            "status": "success"
+        })
+        print(f"✓ Intent mandate verified: {intent_mandate.id}")
+        
+    except Exception as e:
+        logger.error(f"  ✗ Intent mandate verification failed: {e}")
+        logger.error(f"  ✗ Error type: {type(e).__name__}")
+        state['error'] = f"Intent mandate verification failed: {str(e)}"
+        state['status'] = "failed"
+        state['steps'].append({"step": "verify_intent_mandate", "result": f"Failed: {str(e)}", "status": "failed"})
+    finally:
+        session.close()
+    
+    return state
+
 def interpret_intent(state: AgentState) -> AgentState:
     """Step 1: Use LLM to interpret user shopping intent"""
-    logger.info(f"[STEP 1/6] INTERPRET INTENT - Starting")
+    logger.info(f"[STEP 1/7] INTERPRET INTENT - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     logger.info(f"  User: {state['user_id']}")
     logger.info(f"  Intent: {state['intent']}")
     logger.info(f"  Budget: ${state['max_price']}")
@@ -108,7 +182,12 @@ Respond with ONLY the JSON object, no markdown, no explanation."""
 
 def search_products(state: AgentState) -> AgentState:
     """Step 2: Search for products matching intent using AI"""
-    logger.info(f"[STEP 2/6] SEARCH PRODUCTS - Starting")
+    logger.info(f"[STEP 2/7] SEARCH PRODUCTS - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     print(f"\n{'='*60}")
     print(f"🔍 STEP 2: Searching for products")
     print(f"{'='*60}")
@@ -196,7 +275,12 @@ Respond with ONLY the JSON array."""
 
 def compare_and_select(state: AgentState) -> AgentState:
     """Step 3: Use LLM to compare products and select best option"""
-    logger.info(f"[STEP 3/6] COMPARE & SELECT - Starting")
+    logger.info(f"[STEP 3/7] COMPARE & SELECT - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     print(f"\n{'='*60}")
     print(f"⚖️ STEP 3: Comparing products with AI")
     print(f"{'='*60}")
@@ -266,7 +350,12 @@ Respond with ONLY the JSON object, no markdown, no explanation."""
 
 def create_cart_mandate(state: AgentState) -> AgentState:
     """Step 4: Create cart mandate with selected product and VC"""
-    logger.info(f"[STEP 4/6] CREATE CART MANDATE - Starting")
+    logger.info(f"[STEP 4/7] CREATE CART MANDATE - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     print(f"\n{'='*60}")
     print(f"🛒 STEP 4: Creating cart mandate with VC")
     print(f"{'='*60}")
@@ -447,7 +536,12 @@ def create_cart_mandate(state: AgentState) -> AgentState:
 
 def authorize_payment(state: AgentState) -> AgentState:
     """Step 5: Create payment mandate and authorize"""
-    logger.info(f"[STEP 5/6] AUTHORIZE PAYMENT - Starting")
+    logger.info(f"[STEP 5/7] AUTHORIZE PAYMENT - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     print(f"\n{'='*60}")
     print(f"💳 STEP 5: Authorizing payment")
     print(f"{'='*60}")
@@ -558,7 +652,12 @@ def authorize_payment(state: AgentState) -> AgentState:
 
 def complete_transaction(state: AgentState) -> AgentState:
     """Step 6: Finalize transaction"""
-    logger.info(f"[STEP 6/6] COMPLETE TRANSACTION - Starting")
+    logger.info(f"[STEP 6/7] COMPLETE TRANSACTION - Starting")
+    
+    if state.get('error'):
+        logger.error(f"  ✗ Skipping due to previous error: {state['error']}")
+        return state
+    
     print(f"\n{'='*60}")
     print(f"✅ STEP 6: Completing transaction")
     print(f"{'='*60}")
@@ -595,6 +694,7 @@ def create_shopping_agent():
     workflow = StateGraph(AgentState)
     
     # Add nodes
+    workflow.add_node("verify_intent", verify_intent_mandate)
     workflow.add_node("interpret", interpret_intent)
     workflow.add_node("search", search_products)
     workflow.add_node("compare", compare_and_select)
@@ -602,8 +702,16 @@ def create_shopping_agent():
     workflow.add_node("payment", authorize_payment)
     workflow.add_node("complete", complete_transaction)
     
-    # Define flow
-    workflow.set_entry_point("interpret")
+    # Define flow with conditional routing
+    workflow.set_entry_point("verify_intent")
+    
+    # After verify_intent, check if error occurred
+    workflow.add_conditional_edges(
+        "verify_intent",
+        lambda state: "error" if state.get('error') else "continue",
+        {"error": END, "continue": "interpret"}
+    )
+    
     workflow.add_edge("interpret", "search")
     workflow.add_edge("search", "compare")
     workflow.add_edge("compare", "cart")
@@ -624,6 +732,7 @@ async def run_shopping_agent(user_id: str, intent: str, max_price: float, auto_a
         "intent": intent,
         "max_price": max_price,
         "auto_approve": auto_approve,
+        "intent_mandate_id": "",
         "parsed_intent": {},
         "products_found": [],
         "selected_product": {},
@@ -657,21 +766,43 @@ async def run_shopping_agent(user_id: str, intent: str, max_price: float, auto_a
         final_state = shopping_agent.invoke(initial_state)
         
         logger.info(f"\n{'='*80}")
-        logger.info(f"🎉 AI SHOPPING AGENT COMPLETED")
+        if final_state['status'] == 'completed':
+            logger.info(f"🎉 AI SHOPPING AGENT COMPLETED SUCCESSFULLY")
+        else:
+            logger.error(f"❌ AI SHOPPING AGENT FAILED")
         logger.info(f"{'='*80}")
         logger.info(f"Status: {final_state['status']}")
-        logger.info(f"Product: {final_state.get('selected_product', {}).get('name', 'N/A')}")
-        logger.info(f"Price: ${final_state.get('selected_product', {}).get('price', 0)}")
-        logger.info(f"Transaction ID: {final_state.get('transaction_id', 'N/A')}")
-        logger.info(f"Total Steps: {len(final_state['steps'])}")
+        
+        if final_state.get('error'):
+            logger.error(f"❌ Error: {final_state['error']}")
+            logger.error(f"📍 Failed at step: {len(final_state['steps'])}")
+            if final_state['steps']:
+                last_step = final_state['steps'][-1]
+                logger.error(f"📍 Last step: {last_step.get('step', 'Unknown')}")
+                logger.error(f"📍 Last step status: {last_step.get('status', 'Unknown')}")
+        else:
+            logger.info(f"Product: {final_state.get('selected_product', {}).get('name', 'N/A')}")
+            logger.info(f"Price: ${final_state.get('selected_product', {}).get('price', 0)}")
+            logger.info(f"Transaction ID: {final_state.get('transaction_id', 'N/A')}")
+        
+        logger.info(f"Total Steps Completed: {len(final_state['steps'])}")
         logger.info(f"{'='*80}\n")
         
         return final_state
     except Exception as e:
         logger.error(f"\n{'='*80}")
-        logger.error(f"❌ AGENT EXECUTION FAILED")
+        logger.error(f"❌ AGENT EXECUTION FAILED WITH EXCEPTION")
         logger.error(f"{'='*80}")
-        logger.error(f"Error: {str(e)}")
+        logger.error(f"❌ Exception Type: {type(e).__name__}")
+        logger.error(f"❌ Error Message: {str(e)}")
+        
+        # Log stack trace for debugging
+        import traceback
+        logger.error(f"❌ Stack Trace:")
+        for line in traceback.format_exc().split('\n'):
+            if line.strip():
+                logger.error(f"  {line}")
+        
         logger.error(f"{'='*80}\n")
         
         print(f"❌ Agent execution failed: {str(e)}")

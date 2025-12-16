@@ -22,7 +22,12 @@ def initialize_agents():
     try:
         # Create agents
         for agent_id, agent_type in SYSTEM_AGENTS:
-            if not session.query(Agent).filter_by(agent_id=agent_id).first():
+            try:
+                existing = session.query(Agent).filter_by(agent_id=agent_id).first()
+                if existing:
+                    logger.info(f"✓ Agent {agent_id} already exists, skipping")
+                    continue
+                
                 private_key, public_key = KeyManager.generate_key_pair()
                 private_key_pem = KeyManager.serialize_private_key(private_key)
                 public_key_pem = KeyManager.serialize_public_key(public_key)
@@ -67,6 +72,10 @@ def initialize_agents():
                     logger.error(f"Failed to issue AgentCapabilityCredential for {agent_id}: {e}")
                     import traceback
                     logger.error(traceback.format_exc())
+            except Exception as e:
+                logger.error(f"Failed to create agent {agent_id}: {e}")
+                session.rollback()
+                continue
         
         # Create merchants
         merchants_to_create = [
@@ -75,7 +84,12 @@ def initialize_agents():
         ]
         
         for merchant_id, business_name, reg_number in merchants_to_create:
-            if not session.query(Merchant).filter_by(merchant_id=merchant_id).first():
+            try:
+                existing = session.query(Merchant).filter_by(merchant_id=merchant_id).first()
+                if existing:
+                    logger.info(f"✓ Merchant {merchant_id} already exists, skipping")
+                    continue
+                
                 private_key, public_key = KeyManager.generate_key_pair()
                 private_key_pem = KeyManager.serialize_private_key(private_key)
                 public_key_pem = KeyManager.serialize_public_key(public_key)
@@ -120,6 +134,10 @@ def initialize_agents():
                     logger.error(f"Failed to issue MerchantCredential for {merchant_id}: {e}")
                     import traceback
                     logger.error(traceback.format_exc())
+            except Exception as e:
+                logger.error(f"Failed to create merchant {merchant_id}: {e}")
+                session.rollback()
+                continue
         
         session.commit()
         logger.info("✓ System agents and merchant initialized")

@@ -53,23 +53,33 @@ async def merchant_agent_receive(request: A2AMessageRequest):
     """Merchant agent A2A endpoint"""
     message = request.message
     
+    logger.info("\n" + "="*80)
+    logger.info("🏪 [MERCHANT AGENT] RECEIVED A2A MESSAGE")
+    logger.info("="*80)
+    logger.info(f"📥 From: {message.get('from', 'Unknown')[:50]}...")
+    logger.info(f"📋 Type: '{message.get('type', 'Unknown')}'")
+    logger.info(f"🔍 Type comparison: '{message.get('type')}' == 'create_cart' ? {message.get('type') == 'create_cart'}")
+    logger.info("="*80)
+    
     # Verify message
     session = get_db_session()
     try:
         sender = session.query(Agent).filter_by(did=message["from"]).first()
         if not sender:
+            logger.error("❌ Unknown sender DID")
             raise HTTPException(401, "Unknown sender")
         
         sender_public_key = KeyManager.load_public_key(sender.public_key)
         if not A2AMessaging.verify_message(message, sender_public_key):
+            logger.error("❌ Invalid message signature")
             raise HTTPException(401, "Invalid signature")
+        
+        logger.info("✅ Message signature verified")
     finally:
         session.close()
     
-    logger.info(f"[MERCHANT AGENT] Received A2A message: {message['type']}")
-    
     # Handle message types
-    if message["type"] == "create_cart":
+    if message["type"] in ["create_cart", "https://didcomm.org/ap2/1.0/cart-create"]:
         body = message["body"]
         result = await run_merchant_agent(
             merchant_id=body.get("merchant_id", "system_merchant"),
@@ -95,28 +105,39 @@ async def merchant_agent_receive(request: A2AMessageRequest):
             private_key=merchant_keys["private_key"]
         )
         
-        logger.info(f"[MERCHANT AGENT] Forwarding to fraud agent via A2A")
+        logger.info("\n🔄 [MERCHANT AGENT] Forwarding to Fraud Agent...")
+        logger.info(f"📤 To: {load_agent_keys(fraud_agent_id)['agent_did'][:50]}...")
+        logger.info(f"📋 Type: check_fraud")
         
-        # Send to fraud agent (fire-and-forget)
+        # Send to fraud agent (synchronous)
         import httpx
-        import asyncio
         
-        async def call_fraud_agent():
+        fraud_result = None
+        try:
             async with httpx.AsyncClient(timeout=60.0) as client:
-                try:
-                    await client.post(
-                        "http://localhost:8000/api/v1/agents/fraud/receive",
-                        json={"message": fraud_message}
-                    )
-                except Exception as e:
-                    logger.warning(f"[MERCHANT AGENT] Fraud call error: {e}")
+                response = await client.post(
+                    "http://localhost:8000/api/v1/agents/fraud/receive",
+                    json={"message": fraud_message}
+                )
+                fraud_result = response.json()
+                logger.info(f"✅ [MERCHANT AGENT] Fraud agent responded: {response.status_code}")
+                logger.info(f"📊 [MERCHANT AGENT] Fraud result: {fraud_result.get('status', 'unknown')}")
+        except Exception as e:
+            logger.error(f"❌ [MERCHANT AGENT] Fraud call error: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+            return {
+                "status": "fraud_check_failed",
+                "cart_data": result["cart_data"],
+                "error": str(e)
+            }
         
-        asyncio.create_task(call_fraud_agent())
+        logger.info("✅ [MERCHANT AGENT] Cart created and fraud check completed\n")
         
         return {
             "status": "cart_created",
             "cart_data": result["cart_data"],
-            "fraud_check": "initiated"
+            "fraud_result": fraud_result
         }
     
     return {"status": "unknown_message_type"}
@@ -126,23 +147,32 @@ async def fraud_agent_receive(request: A2AMessageRequest):
     """Fraud agent A2A endpoint"""
     message = request.message
     
+    logger.info("\n" + "="*80)
+    logger.info("🕵️ [FRAUD AGENT] RECEIVED A2A MESSAGE")
+    logger.info("="*80)
+    logger.info(f"📥 From: {message.get('from', 'Unknown')[:50]}...")
+    logger.info(f"📋 Type: {message.get('type', 'Unknown')}")
+    logger.info("="*80)
+    
     # Verify message
     session = get_db_session()
     try:
         sender = session.query(Agent).filter_by(did=message["from"]).first()
         if not sender:
+            logger.error("❌ Unknown sender DID")
             raise HTTPException(401, "Unknown sender")
         
         sender_public_key = KeyManager.load_public_key(sender.public_key)
         if not A2AMessaging.verify_message(message, sender_public_key):
+            logger.error("❌ Invalid message signature")
             raise HTTPException(401, "Invalid signature")
+        
+        logger.info("✅ Message signature verified")
     finally:
         session.close()
     
-    logger.info(f"[FRAUD AGENT] Received A2A message: {message['type']}")
-    
     # Handle message types
-    if message["type"] == "check_fraud":
+    if message["type"] in ["check_fraud", "https://didcomm.org/ap2/1.0/fraud-check"]:
         body = message["body"]
         result = await run_fraud_agent(
             transaction_id=f"txn_{body.get('user_id', 'unknown')[:8]}",
@@ -152,7 +182,12 @@ async def fraud_agent_receive(request: A2AMessageRequest):
             modality="human_present"
         )
         
+        logger.info(f"📊 Risk Score: {result['risk_score']}")
+        logger.info(f"🚦 Decision: {result['recommendation']}")
+        
         if result["recommendation"] == "APPROVE":
+            logger.info("✅ Fraud check PASSED - Proceeding to payment\n")
+            
             # Autonomously contact payment agent
             payment_agent_id = AgentRegistry.get_agent_by_type("payment_network")
             fraud_keys = load_agent_keys("system_fraud_agent")
@@ -171,30 +206,43 @@ async def fraud_agent_receive(request: A2AMessageRequest):
                 private_key=fraud_keys["private_key"]
             )
             
-            logger.info(f"[FRAUD AGENT] Forwarding to payment agent via A2A")
+            logger.info("🔄 [FRAUD AGENT] Forwarding to Payment Agent...")
+            logger.info(f"📤 To: {load_agent_keys(payment_agent_id)['agent_did'][:50]}...")
+            logger.info(f"📋 Type: authorize_payment")
             
-            # Send to payment agent (fire-and-forget)
+            # Send to payment agent (synchronous)
             import httpx
-            import asyncio
             
-            async def call_payment_agent():
+            payment_result = None
+            try:
                 async with httpx.AsyncClient(timeout=60.0) as client:
-                    try:
-                        await client.post(
-                            "http://localhost:8000/api/v1/agents/payment/receive",
-                            json={"message": payment_message}
-                        )
-                    except Exception as e:
-                        logger.warning(f"[FRAUD AGENT] Payment call error: {e}")
+                    response = await client.post(
+                        "http://localhost:8000/api/v1/agents/payment/receive",
+                        json={"message": payment_message}
+                    )
+                    payment_result = response.json()
+                    logger.info(f"✅ [FRAUD AGENT] Payment agent responded: {response.status_code}")
+                    logger.info(f"💳 [FRAUD AGENT] Payment result: {payment_result.get('status', 'unknown')}")
+            except Exception as e:
+                logger.error(f"❌ [FRAUD AGENT] Payment call error: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
+                return {
+                    "status": "approved",
+                    "risk_score": result["risk_score"],
+                    "payment_status": "failed",
+                    "error": str(e)
+                }
             
-            asyncio.create_task(call_payment_agent())
+            logger.info("✅ [FRAUD AGENT] Payment authorization completed\n")
             
             return {
                 "status": "approved",
                 "risk_score": result["risk_score"],
-                "payment_status": "initiated"
+                "payment_result": payment_result
             }
         else:
+            logger.error(f"❌ [FRAUD AGENT] Transaction BLOCKED - High fraud risk\n")
             return {
                 "status": "declined",
                 "risk_score": result["risk_score"],
@@ -208,23 +256,32 @@ async def payment_agent_receive(request: A2AMessageRequest):
     """Payment agent A2A endpoint"""
     message = request.message
     
+    logger.info("\n" + "="*80)
+    logger.info("💳 [PAYMENT AGENT] RECEIVED A2A MESSAGE")
+    logger.info("="*80)
+    logger.info(f"📥 From: {message.get('from', 'Unknown')[:50]}...")
+    logger.info(f"📋 Type: {message.get('type', 'Unknown')}")
+    logger.info("="*80)
+    
     # Verify message
     session = get_db_session()
     try:
         sender = session.query(Agent).filter_by(did=message["from"]).first()
         if not sender:
+            logger.error("❌ Unknown sender DID")
             raise HTTPException(401, "Unknown sender")
         
         sender_public_key = KeyManager.load_public_key(sender.public_key)
         if not A2AMessaging.verify_message(message, sender_public_key):
+            logger.error("❌ Invalid message signature")
             raise HTTPException(401, "Invalid signature")
+        
+        logger.info("✅ Message signature verified")
     finally:
         session.close()
     
-    logger.info(f"[PAYMENT AGENT] Received A2A message: {message['type']}")
-    
     # Handle message types
-    if message["type"] == "authorize_payment":
+    if message["type"] in ["authorize_payment", "https://didcomm.org/ap2/1.0/payment-authorize"]:
         body = message["body"]
         result = await run_payment_network_agent(
             transaction_id=body.get("transaction_id"),
@@ -236,7 +293,19 @@ async def payment_agent_receive(request: A2AMessageRequest):
             product_id="prod_001"
         )
         
-        logger.info(f"[PAYMENT AGENT] Payment result: {result['status']}")
+        logger.info("\n🏦 [PAYMENT AGENT] Calling Global Payments API...")
+        logger.info(f"💵 Amount: ${body.get('amount')}")
+        logger.info(f"💳 Card: visa_4111")
+        logger.info(f"📊 Status: {result['status']}")
+        
+        if result['status'] == 'authorized':
+            logger.info(f"✅ Payment AUTHORIZED")
+            logger.info(f"🎫 Auth Code: {result.get('authorization_result', {}).get('authCode', 'N/A')}")
+            logger.info(f"🆔 Transaction ID: {result.get('authorization_result', {}).get('transactionID', 'N/A')}")
+        else:
+            logger.error(f"❌ Payment DECLINED")
+        
+        logger.info("✅ [PAYMENT AGENT] Processing complete\n")
         
         return {
             "status": result["status"],

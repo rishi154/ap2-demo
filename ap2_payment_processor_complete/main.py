@@ -19,6 +19,9 @@ from app.startup import initialize_database, initialize_agents, register_with_a2
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Disable SQLAlchemy engine logs
+logging.getLogger('sqlalchemy.engine').setLevel(logging.WARNING)
+
 app = FastAPI(
     title="AP2 Payment Processor",
     description="Global Payments Agent Payments Protocol Implementation",

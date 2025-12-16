@@ -138,6 +138,17 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
     try:
         tax_rate = float(os.getenv("DEFAULT_TAX_RATE", "0.01"))  # 1% for testing
         
+        logger.info("\n" + "="*80)
+        logger.info("🌐 [PAYMENT NETWORK] CALLING GLOBAL PAYMENTS API")
+        logger.info("="*80)
+        logger.info(f"🏦 Endpoint: {state['endpoint']}")
+        logger.info(f"💵 Amount: ${state['amount']} {state['currency']}")
+        logger.info(f"💳 Card Network: {state['network']}")
+        logger.info(f"🏪 Merchant: {state['merchant_id']}")
+        logger.info(f"📦 Product: {state.get('product_name', 'Product')}")
+        logger.info(f"🔢 Transaction ID: {state['transaction_id']}")
+        logger.info("="*80)
+        
         gp_result = global_payments.authorize_sale(
             amount=state['amount'],
             currency=state['currency'],
@@ -151,6 +162,19 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
             tax_rate=tax_rate
         )
         
+        logger.info("\n" + "="*80)
+        logger.info("📡 [GLOBAL PAYMENTS] API RESPONSE RECEIVED")
+        logger.info("="*80)
+        logger.info(f"✅ Success: {gp_result['success']}")
+        logger.info(f"📊 Status: {gp_result.get('status', 'N/A')}")
+        logger.info(f"🔑 Response Code: {gp_result.get('response_code', 'N/A')}")
+        if gp_result['success']:
+            logger.info(f"🎫 Auth Code: {gp_result.get('authorization_code', 'N/A')}")
+            logger.info(f"🆔 Transaction ID: {gp_result.get('transaction_id', 'N/A')}")
+        else:
+            logger.error(f"❌ Error: {gp_result.get('error', 'Unknown error')}")
+        logger.info("="*80 + "\n")
+        
         if gp_result['success']:
             auth_result = {
                 "network": state['network'],
@@ -160,7 +184,7 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
                 "processor_response": gp_result['response_code']
             }
             state['status'] = "authorized"
-            logger.info(f"[PAYMENT NETWORK] Authorization successful: {gp_result['transaction_id']}")
+            logger.info(f"✅ [PAYMENT NETWORK] Authorization successful: {gp_result['transaction_id']}")
             
             # Audit log
             from app.audit_logger import AuditLogger
@@ -182,7 +206,7 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
                 "error": gp_result.get('error')
             }
             state['status'] = "declined"
-            logger.error(f"[PAYMENT NETWORK] Authorization failed: {gp_result.get('error')}")
+            logger.error(f"❌ [PAYMENT NETWORK] Authorization failed: {gp_result.get('error')}")
             
             # Audit log
             from app.audit_logger import AuditLogger
@@ -199,7 +223,12 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
             )
     
     except Exception as e:
-        logger.error(f"[PAYMENT NETWORK] Exception: {str(e)}")
+        logger.error("\n" + "="*80)
+        logger.error(f"❌ [PAYMENT NETWORK] EXCEPTION DURING GPM CALL")
+        logger.error("="*80)
+        logger.error(f"Error Type: {type(e).__name__}")
+        logger.error(f"Error Message: {str(e)}")
+        logger.error("="*80 + "\n")
         auth_result = {
             "network": state['network'],
             "status": "error",
