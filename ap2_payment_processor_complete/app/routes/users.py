@@ -102,43 +102,11 @@ async def generate_keys_and_register(user_id: str):
         with open(test_keys_path, 'w') as f:
             json.dump(test_keys, f, indent=2)
         
-        # Auto-create and submit VC to shopping agent
-        from app.services.vc_service import VCService
-        from app.models import Agent, VerifiableCredential
-        from datetime import timedelta
-        
-        shopping_agent = session.query(Agent).filter_by(agent_type='shopping').first()
-        if shopping_agent:
-            # Create VC authorizing shopping agent
-            vc = VCService.issue_credential(
-                issuer_did=did,
-                issuer_private_key=private_key,
-                subject_did=shopping_agent.did,
-                credential_type="PaymentAuthorizationCredential",
-                claims={
-                    "paymentScope": {
-                        "maxAmount": 1000.00,  # Default limit
-                        "validUntil": (datetime.utcnow() + timedelta(days=365)).isoformat() + "Z",
-                        "allowedMerchants": ["merchant_demo_001"]  # Default merchant
-                    }
-                },
-                expiration_days=365
-            )
-            
-            # Store VC
-            vc_record = VerifiableCredential(
-                credential_id=vc['id'],
-                issuer_did=did,
-                subject_did=shopping_agent.did,
-                credential_type="PaymentAuthorizationCredential",
-                credential_data=vc,
-                expires_at=datetime.fromisoformat(vc['expirationDate'].replace('Z', '')),
-                revoked=False
-            )
-            session.add(vc_record)
-            session.commit()
-            
-            logger.info(f"✓ Auto-created VC for shopping agent: {vc['id']}")
+        # NOTE: VC is NO LONGER auto-created!
+        # Users must explicitly authorize agents via:
+        # GET /api/v1/agents/marketplace (discover agents)
+        # POST /api/v1/agents/authorize-agent (authorize with custom limits)
+        logger.info(f"✓ User registered. Use /api/v1/agents/marketplace to discover and authorize agents.")
         
         # Audit log
         from app.audit_logger import AuditLogger
@@ -157,13 +125,7 @@ async def generate_keys_and_register(user_id: str):
             "public_key": public_key_pem,
             "did_document": did_document,
             "status": "registered",
-            "vc_created": shopping_agent is not None,
-            "vc_id": vc['id'] if shopping_agent else None,
-            "vc_scope": {
-                "maxAmount": 1000.00,
-                "validUntil": (datetime.utcnow() + timedelta(days=365)).isoformat() + "Z",
-                "allowedMerchants": ["merchant_demo_001"]
-            } if shopping_agent else None,
+            "message": "User registered successfully. Authorize agents via /api/v1/agents/marketplace",
             "warning": "Save private key securely. It will not be stored on server."
         }
     finally:

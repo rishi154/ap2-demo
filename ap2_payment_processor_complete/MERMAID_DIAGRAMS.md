@@ -15,9 +15,45 @@ sequenceDiagram
     Note over API: Create W3C DID Document
     API->>DB: Store User (DID, public_key, did_document)
     API->>Keys: Save private key to test_keys.json<br/>⚠️ Demo only! Production: user's wallet
-    Note over API: Issue AgentAuthorizationCredential<br/>Scope: $1000, 1yr, merchant_demo_001<br/>User signs with private key
+    API->>User: Return DID, keys, did_document<br/>❌ NO VC created (changed!)<br/>✅ User must visit Agent Marketplace
+    
+    Note over User: Next: Visit Agent Marketplace<br/>to authorize agents
+```
+
+## Diagram 1.5: Agent Marketplace Authorization Flow (NEW)
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Frontend as Agent Marketplace UI
+    participant API as Payment Processor API
+    participant DB as Database
+    participant Keys as test_keys.json
+    
+    User->>Frontend: Visit /agent_marketplace.html
+    Frontend->>Frontend: Load user from localStorage<br/>(DID + private key)
+    Frontend->>API: GET /api/v1/agents/marketplace
+    API->>DB: Query available agents
+    DB->>API: Return agents list
+    API->>Frontend: Display agents with capabilities
+    
+    User->>Frontend: Select agent + Set limits<br/>Max: $1500, Valid: 1yr, Merchants: [...]
+    Frontend->>Frontend: Sign authorization with user's private key<br/>(ECDSA P-256)
+    Frontend->>API: POST /api/v1/agents/authorize-agent<br/>{user_did, agent_did, max_amount, valid_until, signature}
+    
+    API->>DB: Check existing authorization
+    alt Existing VC found
+        API->>DB: Revoke old VC (set revoked=true)
+        Note over API: Auto-revoke old authorization
+    end
+    
+    API->>Keys: Load user's private key<br/>⚠️ Demo only! Production: wallet signs
+    Note over API: Create PaymentAuthorizationCredential<br/>Issuer: User DID<br/>Subject: Agent DID<br/>Scope: User-defined limits<br/>Signature: User's private key
     API->>DB: Store VC (issuer=user, subject=agent)
-    API->>User: Return DID, keys, VC info
+    API->>Frontend: Return authorization success
+    Frontend->>User: ✅ Agent authorized!<br/>Ready to shop
+    
+    Note over User: Now ready for shopping transactions
 ```
 
 ## Diagram 2: Merchant Registration Flow
@@ -627,11 +663,19 @@ sequenceDiagram
 
 ## Diagram Summary
 
-- **Diagrams 1-3**: Registration flows (User, Merchant, Agent)
-- **Diagram 4**: Complete end-to-end transaction flow
+- **Diagram 1**: User Registration (NO VC auto-creation)
+- **Diagram 1.5**: Agent Marketplace Authorization (NEW - User-initiated VC creation)
+- **Diagrams 2-3**: Merchant and Agent Registration flows
+- **Diagram 4**: Complete end-to-end transaction flow with A2A chain
 - **Diagram 5**: VC verification process on merchant side
 - **Diagram 6**: Trust ecosystem showing all entities and VCs
 - **Diagram 7**: Cart mandate creation flowchart with scope checks
 - **Diagram 8**: Payment flow as state machine
 - **Diagram 9**: Database schema and relationships
 - **Diagram 10**: Frontend authentication with DID signature verification
+
+## Key Changes
+- ❌ User registration NO LONGER auto-creates VC
+- ✅ New Agent Marketplace flow for user-initiated authorization
+- ✅ Users set custom spending limits
+- ✅ Old authorizations auto-revoked when re-authorizing

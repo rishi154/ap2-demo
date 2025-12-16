@@ -2,10 +2,8 @@
 const API_URL = 'http://localhost:8000/api/v1';
 
 // Global state
-let currentMandateId = null;
 let transactionHistory = [];
 let userKeys = {}; // Store user keys in memory
-let selectedUserId = 'user_demo'; // Currently selected user
 
 // Generate proper ECDSA signature
 async function generateSignature(data, privateKeyPem) {
@@ -59,7 +57,6 @@ document.addEventListener('DOMContentLoaded', async function() {
     initializeTabs();
     checkBackendStatus();
     loadStoredKeys();
-    updateRegisteredUsersList();
     await updateAgentUserSelector();
     loadRegisteredEntities();
 });
@@ -70,35 +67,10 @@ function loadStoredKeys() {
     if (stored) {
         userKeys = JSON.parse(stored);
         console.log('Loaded keys for users:', Object.keys(userKeys));
-        updateUserSelector();
     }
 }
 
-// Update user selector dropdown with all registered users
-function updateUserSelector() {
-    const selector = document.getElementById('user-selector');
-    if (!selector) return;
-    
-    selector.innerHTML = '';
-    
-    const userIds = Object.keys(userKeys);
-    if (userIds.length === 0) {
-        selector.innerHTML = '<option value="">No users registered - Register in Registration tab</option>';
-        return;
-    }
-    
-    userIds.forEach(userId => {
-        const option = document.createElement('option');
-        option.value = userId;
-        option.textContent = userId;
-        selector.appendChild(option);
-    });
-    
-    if (userIds.length > 0) {
-        selectedUserId = userIds[0];
-        selector.value = selectedUserId;
-    }
-}
+
 
 // Update agent user selector from API
 async function updateAgentUserSelector() {
@@ -398,57 +370,9 @@ function displayAgentResult(result) {
     `;
 }
 
-// Update registered users list display
-function updateRegisteredUsersList() {
-    const listDiv = document.getElementById('registered-users-list');
-    if (!listDiv) return;
-    
-    const allUsers = ['user_demo', ...Object.keys(userKeys)];
-    const uniqueUsers = [...new Set(allUsers)].filter(u => u !== 'merchant_demo_001');
-    
-    if (uniqueUsers.length === 0) {
-        listDiv.innerHTML = '<p style="color: #666;">No users registered yet.</p>';
-        return;
-    }
-    
-    listDiv.innerHTML = `
-        <table style="width: 100%; border-collapse: collapse;">
-            <thead>
-                <tr style="background: #f5f5f5; border-bottom: 2px solid #ddd;">
-                    <th style="padding: 10px; text-align: left;">User ID</th>
-                    <th style="padding: 10px; text-align: left;">Identity</th>
-                    <th style="padding: 10px; text-align: left;">Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${uniqueUsers.map(userId => {
-                    const userData = userKeys[userId];
-                    const hasDid = userData && userData.did;
-                    const shortDid = hasDid ? userData.did.split(':')[2].slice(-8) : '';
-                    return `
-                    <tr style="border-bottom: 1px solid #eee;">
-                        <td style="padding: 10px; font-family: monospace;">${userId}</td>
-                        <td style="padding: 10px; font-size: 11px;">
-                            ${hasDid ? `<span style="background: #ecfdf5; color: #059669; padding: 2px 6px; border-radius: 3px; font-family: monospace;">DID:...${shortDid}</span>` : '<span style="color: #9ca3af;">Legacy</span>'}
-                        </td>
-                        <td style="padding: 10px;">
-                            <span style="background: #d1fae5; color: #065f46; padding: 3px 8px; border-radius: 3px; font-size: 12px;">
-                                Registered
-                            </span>
-                        </td>
-                    </tr>
-                `}).join('')}
-            </tbody>
-        </table>
-    `;
-}
 
-// Update selected user when dropdown changes
-function updateUserSelection() {
-    const selector = document.getElementById('user-selector');
-    selectedUserId = selector.value;
-    console.log('Selected user:', selectedUserId);
-}
+
+
 
 // Save keys to localStorage
 function saveKeys() {
@@ -484,9 +408,8 @@ async function registerNewUser() {
                 did_document: result.did_document
             };
             saveKeys();
-            updateUserSelector(); // Refresh dropdown
             updateAgentUserSelector(); // Refresh agent selector
-            updateRegisteredUsersList(); // Refresh users list
+            loadRegisteredEntities(); // Refresh entities list
             
             // Extract short DID for display
             const shortDid = result.did.split(':')[2].slice(-12);
@@ -545,285 +468,9 @@ function initializeTabs() {
     });
 }
 
-// Transaction flow functions
-async function startTransaction() {
 
 
 
-    const intentText = document.getElementById('intent-input').value;
-    const maxPrice = document.getElementById('max-price').value;
-
-    if (!intentText) {
-        alert('Please enter your shopping intent');
-        return;
-    }
-
-    showLoading(true);
-
-    try {
-        // Get selected user's private key (from stored keys or default test key)
-        let userPrivateKey;
-        if (userKeys[selectedUserId]) {
-            userPrivateKey = userKeys[selectedUserId].private_key;
-        } else {
-            // Fallback to default test key for user_demo
-            userPrivateKey = `-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgzXG7Rj1neYzNG9/a
-DnM/HoW5xnB3RxhDA0HwjVUSwB+hRANCAARsRZlhIOoULh1wr8Rm+HlqHmNYsFTD
-rafXIdGuaWoqIXvnZGIrmzgtv+KssUmWZZUL59+pQjV2dcQCq4HCY5pR
------END PRIVATE KEY-----`;
-        }
-
-        const intentData = {
-            user_id: selectedUserId,  // Use selected user
-            intent_text: intentText,
-            conditions: { max_price: parseFloat(maxPrice) }
-        };
-
-        // Generate ECDSA signature with secure private key
-        console.log('🔍 Frontend: Generating ECDSA signature for:', intentData);
-        const signature = await generateSignature(intentData, userPrivateKey);
-        console.log('🔍 Frontend: Generated ECDSA signature:', signature);
-
-        const requestData = {
-            ...intentData,
-            expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            signature: signature
-        };
-
-        const response = await fetch(`${API_URL}/mandates/intent`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestData)
-        });
-
-        const result = await response.json();
-
-        if (response.ok) {
-            currentMandateId = result.mandate_id;
-            document.getElementById('intent-mandate').textContent = JSON.stringify(result, null, 2);
-            document.getElementById('intent-step').style.display = 'block';
-        } else {
-            throw new Error(result.detail || 'Failed to create intent mandate');
-        }
-    } catch (error) {
-        alert('Error: ' + error.message);
-    } finally {
-        showLoading(false);
-    }
-}
-
-async function proceedToCart() {
-    showLoading(true);
-    
-    try {
-        // Get selected user's key from stored keys or default test keys
-        let userPrivateKey, merchantPrivateKey;
-        
-        if (userKeys[selectedUserId]) {
-            userPrivateKey = userKeys[selectedUserId].private_key;
-        } else {
-            userPrivateKey = `-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgzXG7Rj1neYzNG9/a
-DnM/HoW5xnB3RxhDA0HwjVUSwB+hRANCAARsRZlhIOoULh1wr8Rm+HlqHmNYsFTD
-rafXIdGuaWoqIXvnZGIrmzgtv+KssUmWZZUL59+pQjV2dcQCq4HCY5pR
------END PRIVATE KEY-----`;
-        }
-        
-        if (userKeys['merchant_demo_001']) {
-            merchantPrivateKey = userKeys['merchant_demo_001'].private_key;
-        } else {
-            merchantPrivateKey = `-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg3q1rHeHoZVkRJV24
-Pc80CZKEFqSjphL1zbSry/IcRbShRANCAAQEX2zb1fKVKAPzk2m47L91CFXDsDZo
-Zlg1LpjkTEtFJj+1vtRl/126KcUu7lqQ62o/CXPNVO8eN3bvVVbuK+yN
------END PRIVATE KEY-----`;
-        }
-        
-        const cartData = {
-            merchant_id: 'merchant_demo_001',
-            user_id: selectedUserId,  // Use selected user
-            items: [{ name: 'Nike Air Zoom', price: 89.99, quantity: 1 }],
-            total_price: 89.99
-        };
-
-        // Generate both ECDSA signatures
-        const merchantSignature = await generateSignature(cartData, merchantPrivateKey);
-        const userSignature = await generateSignature(cartData, userPrivateKey);
-        
-        const requestData = {
-            ...cartData,
-            merchant_signature: merchantSignature,
-            user_signature: userSignature
-        };
-
-        const response = await fetch(`${API_URL}/mandates/cart`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestData)
-        });
-
-        const result = await response.json();
-        
-        if (response.ok) {
-            currentMandateId = result.mandate_id;
-            document.getElementById('cart-mandate').textContent = JSON.stringify(result, null, 2);
-            document.getElementById('cart-step').style.display = 'block';
-        } else {
-            throw new Error(result.detail || 'Failed to create cart mandate');
-        }
-    } catch (error) {
-        alert('Error: ' + error.message);
-    } finally {
-        showLoading(false);
-    }
-}
-
-async function proceedToPayment() {
-    const modality = document.querySelector('input[name="modality"]:checked').value;
-    
-    const paymentData = {
-        cart_mandate_id: currentMandateId,
-        modality: modality,
-        amount: 89.99,
-        credential_ref: 'visa_4111'
-    };
-
-    document.getElementById('payment-mandate').textContent = JSON.stringify(paymentData, null, 2);
-    document.getElementById('payment-step').style.display = 'block';
-}
-
-async function processPayment() {
-    showLoading(true);
-    
-    try {
-        const transactionData = {
-            payment_mandate_id: currentMandateId,
-            merchant_id: 'merchant_demo_001',
-            user_id: selectedUserId,  // Use selected user
-            amount: 89.99,
-            currency: 'USD'
-        };
-
-        const response = await fetch(`${API_URL}/transactions/authorize`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(transactionData)
-        });
-
-        const result = await response.json();
-        
-        if (response.ok) {
-            displayTransactionResult(result);
-            addToTransactionHistory(result);
-        } else {
-            throw new Error(result.detail || 'Transaction failed');
-        }
-    } catch (error) {
-        displayTransactionResult({ status: 'error', message: error.message });
-    } finally {
-        showLoading(false);
-    }
-}
-
-function displayTransactionResult(result) {
-    const resultDiv = document.getElementById('transaction-result');
-    const statusClass = result.status === 'authorized' ? 'success' : 'error';
-    
-    resultDiv.innerHTML = `
-        <div class="result ${statusClass}">
-            <h5>Transaction ${result.status}</h5>
-            <pre>${JSON.stringify(result, null, 2)}</pre>
-        </div>
-    `;
-    
-    document.getElementById('result-step').style.display = 'block';
-}
-
-function resetFlow() {
-    document.querySelectorAll('.flow-step').forEach(step => {
-        if (step.id !== 'loading') {
-            step.style.display = step.querySelector('h4').textContent.includes('Step 1') ? 'block' : 'none';
-        }
-    });
-    
-    document.getElementById('intent-input').value = 'Find white running shoes under 100';
-    document.getElementById('max-price').value = '100';
-    currentMandateId = null;
-}
-
-function showLoading(show) {
-    document.getElementById('loading').style.display = show ? 'block' : 'none';
-}
-
-// API Testing functions
-async function testIntentAPI() {
-    const response = await fetch(`${API_URL}/mandates/intent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            user_id: 'test_user',
-            intent_text: 'Test intent',
-            conditions: { max_price: 50 },
-            expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            signature: 'test_signature'
-        })
-    });
-    
-    const result = await response.json();
-    document.getElementById('intent-api-response').textContent = JSON.stringify(result, null, 2);
-}
-
-async function testCartAPI() {
-    const response = await fetch(`${API_URL}/mandates/cart`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            merchant_id: 'test_merchant',
-            user_id: 'test_user',
-            items: [{ name: 'Test Item', price: 25.00 }],
-            total_price: 25.00,
-            merchant_signature: 'test_merchant_sig',
-            user_signature: 'test_user_sig'
-        })
-    });
-    
-    const result = await response.json();
-    document.getElementById('cart-api-response').textContent = JSON.stringify(result, null, 2);
-}
-
-async function testPaymentAPI() {
-    const response = await fetch(`${API_URL}/mandates/payment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            cart_mandate_id: 'test_cart_id',
-            modality: 'human_present',
-            amount: 25.00,
-            credential_ref: 'visa_test'
-        })
-    });
-    
-    const result = await response.json();
-    document.getElementById('payment-api-response').textContent = JSON.stringify(result, null, 2);
-}
-
-async function testAuthorizationAPI() {
-    const response = await fetch(`${API_URL}/transactions/authorize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            payment_mandate_id: 'test_payment_id',
-            merchant_id: 'test_merchant',
-            user_id: 'test_user',
-            amount: 25.00,
-            currency: 'USD'
-        })
-    });
-    
-    const result = await response.json();
-    document.getElementById('auth-api-response').textContent = JSON.stringify(result, null, 2);
-}
 
 // Register merchant with DID
 async function registerMerchant() {
@@ -932,7 +579,7 @@ async function loadRegisteredEntities() {
             const usersList = document.getElementById('users-list');
             
             // Update agent user selector with API users
-            if (result.users && result.users.length > 0) {
+            if (result && result.users && Array.isArray(result.users) && result.users.length > 0) {
                 result.users.forEach(user => {
                     if (!userKeys[user.user_id]) {
                         userKeys[user.user_id] = {
@@ -996,11 +643,18 @@ async function loadRegisteredEntities() {
     // Load agents
     try {
         const response = await fetch(`${API_URL}/agents/`);
+        console.log('Agents response status:', response.status);
         if (response.ok) {
             const result = await response.json();
+            console.log('Agents result:', result);
             const agentsList = document.getElementById('agents-list');
             
-            if (result.agents && result.agents.length > 0) {
+            if (!agentsList) {
+                console.error('agents-list element not found');
+                return;
+            }
+            
+            if (result && result.agents && Array.isArray(result.agents) && result.agents.length > 0) {
                 agentsList.innerHTML = result.agents.map(agent => {
                     const shortDid = agent.did.split(':')[2].slice(-8);
                     const typeColors = {

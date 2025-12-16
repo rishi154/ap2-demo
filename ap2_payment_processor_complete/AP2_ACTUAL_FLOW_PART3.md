@@ -530,8 +530,15 @@ transactions table:
 ```
 1. User Registration (ONE-TIME)
    ✓ User gets DID and keys
-   ✓ VC auto-created (user → agent authorization)
+   ❌ NO VC auto-created (changed!)
+   ✓ User must visit Agent Marketplace next
+
+1.5. Agent Marketplace Authorization (USER-INITIATED)
+   ✓ User browses available agents
+   ✓ User selects agent and sets custom limits
+   ✓ User authorizes agent (creates VC)
    ✓ VC stored in database
+   ✓ Old authorizations auto-revoked when re-authorizing
 
 2. Merchant Registration (ONE-TIME)
    ✓ Merchant gets DID and keys

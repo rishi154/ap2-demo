@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agent Marketplace - AP2</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .marketplace-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .agent-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .agent-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            background: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: transform 0.2s;
+        }
+
+        .agent-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+
+        .agent-card h3 {
+            margin-top: 0;
+            color: #2c3e50;
+        }
+
+        .agent-certified {
+            display: inline-block;
+            background: #27ae60;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+
+        .agent-capabilities {
+            margin: 10px 0;
+        }
+
+        .capability-tag {
+            display: inline-block;
+            background: #3498db;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            margin: 2px;
+        }
+
+        .authorize-modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+        }
+
+        .modal-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            max-width: 500px;
+            width: 90%;
+        }
+
+        .modal-header {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            color: #2c3e50;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        .btn-primary {
+            background: #3498db;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        .btn-primary:hover {
+            background: #2980b9;
+        }
+
+        .btn-secondary {
+            background: #95a5a6;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-left: 10px;
+        }
+
+        .btn-secondary:hover {
+            background: #7f8c8d;
+        }
+
+        .user-info {
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .alert-info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+    </style>
+</head>
+<body>
+    <div class="marketplace-container">
+        <h1>🤖 Agent Marketplace</h1>
+        <p>Discover and authorize AI agents to act on your behalf</p>
+
+        <div id="alertContainer"></div>
+
+        <div class="user-info">
+            <h3>Your Account</h3>
+            <p><strong>User DID:</strong> <span id="userDid">Not logged in</span></p>
+            <button onclick="loadUserFromStorage()" class="btn-primary">Load User</button>
+            <button onclick="window.location.href='index.html'" class="btn-secondary">Register New User</button>
+        </div>
+
+        <h2>Available Agents</h2>
+        <div id="agentGrid" class="agent-grid">
+            <p>Loading agents...</p>
+        </div>
+    </div>
+
+    <!-- Authorization Modal -->
+    <div id="authorizeModal" class="authorize-modal">
+        <div class="modal-content">
+            <div class="modal-header">Authorize Agent</div>
+            <p id="agentName"></p>
+            
+            <div class="form-group">
+                <label>Spending Limit ($)</label>
+                <input type="number" id="maxAmount" value="1500" min="1" step="0.01">
+            </div>
+
+            <div class="form-group">
+                <label>Valid Until</label>
+                <input type="date" id="validUntil">
+            </div>
+
+            <div class="form-group">
+                <label>Allowed Merchants</label>
+                <select id="allowedMerchants" multiple>
+                    <option value="merchant_demo_001" selected>Demo Store</option>
+                    <option value="all">All Merchants</option>
+                </select>
+                <small>Hold Ctrl/Cmd to select multiple</small>
+            </div>
+
+            <div style="margin-top: 20px;">
+                <button onclick="authorizeAgent()" class="btn-primary">Authorize & Sign</button>
+                <button onclick="closeModal()" class="btn-secondary">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+        let currentUser = null;
+        let selectedAgent = null;
+
+        // Load user from localStorage and verify against database
+        async function loadUserFromStorage() {
+            // Get keys from localStorage
+            const userKeysStr = localStorage.getItem('userKeys');
+            if (!userKeysStr) {
+                showAlert('No user keys found in browser. Please register at index.html', 'info');
+                return;
+            }
+            
+            try {
+                const userKeys = JSON.parse(userKeysStr);
+                const userIds = Object.keys(userKeys);
+                
+                if (userIds.length === 0) {
+                    showAlert('No users found. Please register at index.html', 'info');
+                    return;
+                }
+                
+                // Use the last registered user (most recent)
+                const userId = userIds[userIds.length - 1];
+                const userData = userKeys[userId];
+                
+                // Verify user exists in database
+                try {
+                    const response = await fetch(`${API_BASE}/api/v1/users/${userData.did}`);
+                    if (response.ok) {
+                        const dbUser = await response.json();
+                        
+                        currentUser = { 
+                            did: userData.did, 
+                            privateKey: userData.private_key,
+                            userId: userId
+                        };
+                        
+                        document.getElementById('userDid').textContent = 
+                            `${userId} (${userData.did.substring(0, 40)}...)`;
+                        
+                        showAlert(`User loaded: ${userId}`, 'success');
+                        loadAgents();
+                    } else {
+                        showAlert(`User ${userId} not found in database. Please register again.`, 'error');
+                    }
+                } catch (error) {
+                    // If API call fails, still use localStorage data
+                    console.warn('Could not verify user in database:', error);
+                    currentUser = { 
+                        did: userData.did, 
+                        privateKey: userData.private_key,
+                        userId: userId
+                    };
+                    document.getElementById('userDid').textContent = 
+                        `${userId} (${userData.did.substring(0, 40)}...)`;
+                    showAlert(`User loaded: ${userId} (not verified)`, 'success');
+                    loadAgents();
+                }
+            } catch (e) {
+                console.error('Error loading user:', e);
+                showAlert('Error loading user data', 'error');
+            }
+        }
+
+        // Load available agents
+        async function loadAgents() {
+            try {
+                const response = await fetch(`${API_BASE}/api/v1/agents/marketplace`);
+                const data = await response.json();
+                
+                const grid = document.getElementById('agentGrid');
+                grid.innerHTML = '';
+                
+                data.agents.forEach(agent => {
+                    const card = createAgentCard(agent);
+                    grid.appendChild(card);
+                });
+            } catch (error) {
+                showAlert('Failed to load agents: ' + error.message, 'error');
+            }
+        }
+
+        // Create agent card
+        function createAgentCard(agent) {
+            const card = document.createElement('div');
+            card.className = 'agent-card';
+            
+            const certified = agent.certified ? '<span class="agent-certified">✓ Certified</span>' : '';
+            
+            const capabilities = agent.capabilities.map(cap => 
+                `<span class="capability-tag">${cap}</span>`
+            ).join('');
+            
+            card.innerHTML = `
+                <h3>${agent.display_name} ${certified}</h3>
+                <p><small>${agent.did.substring(0, 40)}...</small></p>
+                <div class="agent-capabilities">${capabilities}</div>
+                <p>${agent.description}</p>
+                <button onclick="openAuthorizeModal('${agent.did}', '${agent.display_name}')" class="btn-primary">
+                    Authorize Agent
+                </button>
+            `;
+            
+            return card;
+        }
+
+        // Open authorization modal
+        function openAuthorizeModal(agentDid, agentName) {
+            if (!currentUser) {
+                showAlert('Please load your user account first', 'error');
+                return;
+            }
+            
+            selectedAgent = { did: agentDid, name: agentName };
+            document.getElementById('agentName').textContent = `Authorizing: ${agentName}`;
+            
+            // Set default valid until (1 year from now)
+            const nextYear = new Date();
+            nextYear.setFullYear(nextYear.getFullYear() + 1);
+            document.getElementById('validUntil').value = nextYear.toISOString().split('T')[0];
+            
+            document.getElementById('authorizeModal').style.display = 'block';
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('authorizeModal').style.display = 'none';
+        }
+
+        // Authorize agent
+        async function authorizeAgent() {
+            if (!currentUser || !selectedAgent) return;
+            
+            const maxAmount = parseFloat(document.getElementById('maxAmount').value);
+            const validUntil = new Date(document.getElementById('validUntil').value).toISOString();
+            const merchantSelect = document.getElementById('allowedMerchants');
+            const allowedMerchants = Array.from(merchantSelect.selectedOptions).map(opt => opt.value);
+            
+            // Create authorization data
+            const authData = {
+                user_did: currentUser.did,
+                agent_did: selectedAgent.did,
+                max_amount: maxAmount,
+                valid_until: validUntil,
+                allowed_merchants: allowedMerchants
+            };
+            
+            try {
+                // Sign the data (simplified - in production, use proper crypto library)
+                const signature = await signData(authData, currentUser.privateKey);
+                
+                // Submit authorization
+                const response = await fetch(`${API_BASE}/api/v1/agents/authorize-agent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ...authData,
+                        signature: signature
+                    })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showAlert(`Agent authorized successfully! VC ID: ${result.vc_id}`, 'success');
+                    closeModal();
+                    
+                    // Redirect to shopping after 2 seconds
+                    setTimeout(() => {
+                        if (confirm('Agent authorized! Go to shopping page?')) {
+                            window.location.href = 'index.html';
+                        }
+                    }, 2000);
+                } else {
+                    const error = await response.json();
+                    showAlert('Authorization failed: ' + error.detail, 'error');
+                }
+            } catch (error) {
+                showAlert('Error: ' + error.message, 'error');
+            }
+        }
+
+        // Sign data with ECDSA (matching backend's double-hash approach)
+        async function signData(data, privateKeyPem) {
+            try {
+                // Sort keys for deterministic JSON (same as backend)
+                const sortedData = {};
+                Object.keys(data).sort().forEach(key => {
+                    sortedData[key] = data[key];
+                });
+                const jsonString = JSON.stringify(sortedData);
+                
+                // Hash the JSON string first (matching backend's hashlib.sha256)
+                const encoder = new TextEncoder();
+                const dataHash = await crypto.subtle.digest('SHA-256', encoder.encode(jsonString));
+                
+                // Parse PEM private key
+                const keyData = privateKeyPem
+                    .replace('-----BEGIN PRIVATE KEY-----', '')
+                    .replace('-----END PRIVATE KEY-----', '')
+                    .replace(/\s/g, '');
+                const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
+                
+                // Import private key
+                const privateKey = await crypto.subtle.importKey(
+                    'pkcs8',
+                    keyBuffer,
+                    { name: 'ECDSA', namedCurve: 'P-256' },
+                    false,
+                    ['sign']
+                );
+                
+                // Sign the hash (backend signs the hash, not raw data)
+                const signature = await crypto.subtle.sign(
+                    { name: 'ECDSA', hash: 'SHA-256' },
+                    privateKey,
+                    dataHash
+                );
+                
+                // Convert to hex
+                return Array.from(new Uint8Array(signature))
+                    .map(b => b.toString(16).padStart(2, '0'))
+                    .join('');
+            } catch (error) {
+                console.error('Signature generation failed:', error);
+                throw new Error('Failed to sign authorization');
+            }
+        }
+
+        // Show alert
+        function showAlert(message, type) {
+            const container = document.getElementById('alertContainer');
+            const alert = document.createElement('div');
+            alert.className = `alert alert-${type}`;
+            alert.textContent = message;
+            container.appendChild(alert);
+            
+            setTimeout(() => alert.remove(), 5000);
+        }
+
+        // Load agents on page load
+        window.onload = () => {
+            loadUserFromStorage();
+        };
+    </script>
+</body>
+</html>

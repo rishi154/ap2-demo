@@ -43,37 +43,20 @@
      }
    }
 
-7. Backend AUTO-CREATES AgentAuthorizationCredential:
-   - Issuer: User (did:key:z6MkUser123...)
-   - Subject: Shopping Agent (did:key:z6MkAgent456...)
-   - Scope:
-     * maxAmount: $1000
-     * validUntil: 1 year from now
-     * allowedMerchants: ["merchant_demo_001"]
-   - Signature: User's private key signs the VC
-
-8. Backend stores VC in database:
-   - Table: verifiable_credentials
-   - Fields: credential_id, issuer_did, subject_did, credential_data
-
-9. Backend returns to user:
+7. Backend returns to user:
    {
      "did": "did:key:z6MkUser123...",
      "private_key": "-----BEGIN EC PRIVATE KEY-----...",
      "public_key": "-----BEGIN PUBLIC KEY-----...",
-     "vc_id": "urn:uuid:vc-123...",
-     "vc_scope": {
-       "maxAmount": 1000,
-       "validUntil": "2025-12-31T23:59:59Z",
-       "allowedMerchants": ["merchant_demo_001"]
-     }
+     "did_document": {...},
+     "message": "User registered. Visit Agent Marketplace to authorize agents."
    }
 ```
 
 **Key Points:**
 - ✅ User gets DID and keys
-- ✅ VC is PRE-CREATED and stored in database
-- ✅ User authorized shopping agent to spend up to $1000
+- ❌ NO VC auto-created (changed from previous version)
+- ⚠️ User must visit Agent Marketplace to authorize agents
 - ⚠️ Private key returned ONCE - user must save it
 
 ---
@@ -200,6 +183,95 @@
 
 ---
 
+### Step 0.4: Agent Marketplace - User Authorization
+**File:** `app/routes/agent_marketplace.py` → `authorize_agent()`
+
+**What Happens:**
+```
+1. User visits Agent Marketplace:
+   GET /api/v1/agents/marketplace
+
+2. Frontend displays available agents:
+   - system_shopping_agent (certified)
+   - Capabilities: product_search, cart_management, payment_authorization
+
+3. User selects agent and sets authorization limits:
+   - Max spending: $1500
+   - Valid until: 2026-12-31
+   - Allowed merchants: ["merchant_demo_001"]
+
+4. Frontend signs authorization data:
+   - Uses user's private key from localStorage
+   - Signs with ECDSA P-256
+   - Signature sent to backend
+
+5. Backend receives authorization request:
+   POST /api/v1/agents/authorize-agent
+   Body: {
+     "user_did": "did:key:z6MkUser123...",
+     "agent_did": "did:key:z6MkAgent456...",
+     "max_amount": 1500,
+     "valid_until": "2026-12-31T23:59:59Z",
+     "allowed_merchants": ["merchant_demo_001"],
+     "signature": "3045022100..."  (optional for demo)
+   }
+
+6. Backend verifies user and agent exist
+
+7. Backend checks for existing authorization:
+   - If exists: Revoke old VC automatically
+   - If not: Proceed to create new VC
+
+8. Backend loads user's private key from test_keys.json:
+   - Searches by DID (not user_id)
+   - In production: Wallet would sign locally
+
+9. Backend creates PaymentAuthorizationCredential:
+   - Issuer: User (did:key:z6MkUser123...)
+   - Subject: Agent (did:key:z6MkAgent456...)
+   - Scope:
+     * maxAmount: $1500
+     * validUntil: 2026-12-31T23:59:59Z
+     * allowedMerchants: ["merchant_demo_001"]
+   - Signature: User's private key signs the VC
+
+10. Backend stores VC in database:
+    INSERT INTO verifiable_credentials (
+      credential_id, issuer_did, subject_did,
+      credential_type, credential_data, expires_at
+    ) VALUES (
+      'urn:uuid:vc-123...',
+      'did:key:z6MkUser123...',
+      'did:key:z6MkAgent456...',
+      'PaymentAuthorizationCredential',
+      {...full VC...},
+      '2026-12-31T23:59:59Z'
+    )
+
+11. Backend returns to user:
+    {
+      "status": "authorized",
+      "vc_id": "urn:uuid:vc-123...",
+      "message": "Agent successfully authorized",
+      "authorization": {
+        "max_amount": 1500,
+        "valid_until": "2026-12-31T23:59:59Z",
+        "allowed_merchants": ["merchant_demo_001"]
+      }
+    }
+```
+
+**Key Points:**
+- ✅ User-initiated authorization (not auto-created)
+- ✅ User sets custom spending limits
+- ✅ User chooses which agents to authorize
+- ✅ Old authorizations automatically revoked when re-authorizing
+- ✅ VC signed by user's private key
+- ⚠️ Signature verification disabled for demo (VC signing provides security)
+- ⚠️ In production: Wallet app would sign locally without sending private key
+
+---
+
 ## DATABASE STATE AFTER SETUP
 
 ```
@@ -228,10 +300,20 @@ verifiable_credentials table:
 ┌──────────────────────┬─────────────────────────┬─────────────────────────┬─────────────────────────────┐
 │ credential_id        │ issuer_did              │ subject_did             │ credential_type             │
 ├──────────────────────┼─────────────────────────┼─────────────────────────┼─────────────────────────────┤
-│ urn:uuid:vc-123...   │ did:key:z6MkUser123...  │ did:key:z6MkAgent456... │ PaymentAuthorizationCred... │
 │ urn:uuid:vc-456...   │ did:key:z6MkBusinessReg │ did:key:z6MkMerchant... │ MerchantCredential          │
 │ urn:uuid:vc-789...   │ did:key:z6MkAgentCert   │ did:key:z6MkAgent456... │ AgentCapabilityCredential   │
 └──────────────────────┴─────────────────────────┴─────────────────────────┴─────────────────────────────┘
+
+NOTE: PaymentAuthorizationCredential created AFTER user visits Agent Marketplace
 ```
 
-**Setup Complete! Now ready for transactions.**
+**Setup Complete!**
+
+**IMPORTANT CHANGE:** User must now visit Agent Marketplace to authorize agents.
+PaymentAuthorizationCredential is NO LONGER auto-created during registration.
+
+**Flow:**
+1. User registers → Gets DID and keys
+2. User visits Agent Marketplace → Authorizes shopping agent with custom limits
+3. PaymentAuthorizationCredential created → Stored in database
+4. Now ready for transactions!

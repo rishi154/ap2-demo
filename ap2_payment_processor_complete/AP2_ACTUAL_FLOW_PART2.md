@@ -255,13 +255,14 @@ This is where FULL user authorization checks happen!
    AND revoked = False
 
 2. If no VC found:
-   ✗ ABORT: "No authorization VC found. User must submit VC to agent first."
-   ✗ This means user doesn't exist OR hasn't authorized agent
+   ✗ ABORT: "No authorization VC found. User must authorize agent via Agent Marketplace."
+   ✗ This means user hasn't visited Agent Marketplace to authorize this agent
    ✗ All previous AI work (interpret, search, select) was wasted!
 
 3. If VC found:
    ✓ User exists in database (has a VC record)
-   ✓ User has authorized this agent
+   ✓ User has authorized this agent via Agent Marketplace
+   ✓ VC was created when user clicked "Authorize Agent" in marketplace
    ✓ User validation PASSED
 
 ⚠️ SECURITY ISSUE: User validation happens too late!
@@ -277,22 +278,25 @@ This is where FULL user authorization checks happen!
      "id": "urn:uuid:vc-123...",
      "type": ["VerifiableCredential", "PaymentAuthorizationCredential"],
      "issuer": "did:key:z6MkUser123...",
-     "issuanceDate": "2024-01-01T00:00:00Z",
-     "expirationDate": "2025-12-31T23:59:59Z",
+     "issuanceDate": "2024-12-16T10:00:00Z",  ← Created via Agent Marketplace
+     "expirationDate": "2026-12-31T23:59:59Z",
      "credentialSubject": {
        "id": "did:key:z6MkAgent456...",
        "paymentScope": {
-         "maxAmount": 1000,
-         "validUntil": "2025-12-31T23:59:59Z",
+         "maxAmount": 1500,  ← User-defined limit from marketplace
+         "validUntil": "2026-12-31T23:59:59Z",
          "allowedMerchants": ["merchant_demo_001"]
        }
      },
      "proof": {
        "type": "JsonWebSignature2020",
-       "created": "2024-01-01T00:00:00Z",
+       "created": "2024-12-16T10:00:00Z",
        "jws": "eyJhbGc...signature_by_user"
      }
    }
+
+NOTE: This VC was created when user authorized agent via Agent Marketplace,
+      NOT during user registration. User set custom limits ($1500, not $1000).
 ```
 
 **Sub-step 2.4.5: Verify VC Scope**

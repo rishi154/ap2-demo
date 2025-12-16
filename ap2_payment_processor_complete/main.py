@@ -12,7 +12,7 @@ from app.routes import (
     merchants, agents, mandates, 
     credentials, a2a_agents, multi_agent_a2a,
     did_resolver, verifiable_credentials, audit, vc_delegation,
-    entity_credentials
+    entity_credentials, agent_marketplace
 )
 from app.startup import initialize_database, initialize_agents, register_with_a2a
 
@@ -41,6 +41,7 @@ app.add_middleware(
 # Register all routes
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(merchants.router, prefix="/api/v1/merchants", tags=["merchants"])
+app.include_router(agent_marketplace.router, prefix="/api/v1/agents", tags=["agent-marketplace"])
 app.include_router(agents.router, prefix="/api/v1/agents", tags=["agents"])
 app.include_router(did_resolver.router, prefix="/api/v1", tags=["did-resolution"])
 app.include_router(verifiable_credentials.router, prefix="/api/v1", tags=["verifiable-credentials"])

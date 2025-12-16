@@ -31,111 +31,16 @@
 
             <!-- Tabs Navigation -->
             <div class="tabs-container">
-                <button class="tab-btn active" data-tab="demo">Interactive Demo</button>
-                <button class="tab-btn" data-tab="agent">🤖 AI Agent</button>
+                <button class="tab-btn active" data-tab="agent">🤖 AI Agent</button>
                 <button class="tab-btn" data-tab="registration">📝 Registration</button>
-                <button class="tab-btn" data-tab="api">API Testing</button>
+                <a href="agent_marketplace.html" class="tab-btn" style="text-decoration: none; display: inline-block;">🛒 Agent Marketplace</a>
                 <button class="tab-btn" data-tab="transactions">Transactions</button>
                 <button class="tab-btn" data-tab="audit">📊 Audit Trail</button>
                 <button class="tab-btn" data-tab="docs">Documentation</button>
             </div>
 
-            <!-- Tab 1: Interactive Demo -->
-            <section id="demo-tab" class="tab-content active">
-                <div class="demo-container">
-                    <div class="flow-section">
-                        <h3>🎯 Transaction Flow Simulator</h3>
-                        <p>Try the complete mandate flow: Intent → Cart → Payment → Authorization</p>
-
-                        <!-- User Selection -->
-                        <div class="flow-step" style="background: #fff3cd; border-left-color: #ffc107;">
-                            <h4>Select User</h4>
-                            <select id="user-selector" onchange="updateUserSelection()">
-                                <option value="user_demo">user_demo (default)</option>
-                            </select>
-                            <p style="font-size: 12px; color: #666; margin-top: 10px;">Select which registered user to simulate</p>
-                        </div>
-
-                        <!-- Step 1: User Input -->
-                        <div class="flow-step">
-                            <h4>Step 1: Shopping Intent</h4>
-                            <input type="text" id="intent-input" placeholder="What are you looking for?" 
-                                   value="Find white running shoes under 100">
-                            <input type="number" id="max-price" placeholder="Max price" value="100" min="0">
-                            <button onclick="startTransaction()" class="btn btn-primary">🚀 Start Transaction</button>
-                        </div>
-
-                        <!-- Step 2: Intent Mandate -->
-                        <div class="flow-step" id="intent-step" style="display:none;">
-                            <h4>Step 2: Intent Mandate Created</h4>
-                            <div class="mandate-display">
-                                <code id="intent-mandate"></code>
-                            </div>
-                            <button onclick="proceedToCart()" class="btn btn-success">✓ Approve & Continue</button>
-                        </div>
-
-                        <!-- Step 3: Cart Mandate -->
-                        <div class="flow-step" id="cart-step" style="display:none;">
-                            <h4>Step 3: Cart Mandate</h4>
-                            <div class="cart-preview">
-                                <table>
-                                    <tr>
-                                        <th>Product</th>
-                                        <th>Price</th>
-                                        <th>Qty</th>
-                                    </tr>
-                                    <tr>
-                                        <td>Nike Air Zoom</td>
-                                        <td>$89.99</td>
-                                        <td>1</td>
-                                    </tr>
-                                    <tr class="total-row">
-                                        <td colspan="2">Total</td>
-                                        <td>$89.99</td>
-                                    </tr>
-                                </table>
-                            </div>
-                            <div class="mandate-display">
-                                <code id="cart-mandate"></code>
-                            </div>
-                            <button onclick="proceedToPayment()" class="btn btn-success">✓ Approve Cart</button>
-                        </div>
-
-                        <!-- Step 4: Payment Mandate -->
-                        <div class="flow-step" id="payment-step" style="display:none;">
-                            <h4>Step 4: Payment Mandate</h4>
-                            <label>
-                                <input type="radio" name="modality" value="human_present" checked>
-                                Human-Present (User active - Lower fraud risk)
-                            </label>
-                            <label>
-                                <input type="radio" name="modality" value="human_not_present">
-                                Human-Not-Present (Autonomous - Higher fraud risk)
-                            </label>
-                            <div class="mandate-display">
-                                <code id="payment-mandate"></code>
-                            </div>
-                            <button onclick="processPayment()" class="btn btn-success">💳 Process Payment</button>
-                        </div>
-
-                        <!-- Step 5: Transaction Result -->
-                        <div class="flow-step" id="result-step" style="display:none;">
-                            <h4>Step 5: Authorization Result</h4>
-                            <div id="transaction-result" class="result-box"></div>
-                            <button onclick="resetFlow()" class="btn btn-secondary">🔄 Start Over</button>
-                        </div>
-
-                        <!-- Loading Indicator -->
-                        <div id="loading" class="loading" style="display:none;">
-                            <div class="spinner"></div>
-                            <p>Processing...</p>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Tab 2: AI Agent -->
-            <section id="agent-tab" class="tab-content">
+            <!-- Tab 1: AI Agent -->
+            <section id="agent-tab" class="tab-content active">
                 <div class="demo-container">
                     <h3>🤖 AI Shopping Agent</h3>
                     <p>Autonomous agent that interprets intent, searches products, compares options, and completes purchase</p>
@@ -267,38 +172,7 @@
                 </div>
             </section>
 
-            <!-- Tab 5: API Testing -->
-            <section id="api-tab" class="tab-content">
-                <div class="api-tester">
-                    <h3>🧪 API Testing Console</h3>
-
-                    <div class="api-endpoint">
-                        <h4>Create Intent Mandate</h4>
-                        <button onclick="testIntentAPI()" class="btn btn-info">Test</button>
-                        <pre id="intent-api-response"></pre>
-                    </div>
-
-                    <div class="api-endpoint">
-                        <h4>Create Cart Mandate</h4>
-                        <button onclick="testCartAPI()" class="btn btn-info">Test</button>
-                        <pre id="cart-api-response"></pre>
-                    </div>
-
-                    <div class="api-endpoint">
-                        <h4>Create Payment Mandate</h4>
-                        <button onclick="testPaymentAPI()" class="btn btn-info">Test</button>
-                        <pre id="payment-api-response"></pre>
-                    </div>
-
-                    <div class="api-endpoint">
-                        <h4>Authorize Transaction</h4>
-                        <button onclick="testAuthorizationAPI()" class="btn btn-info">Test</button>
-                        <pre id="auth-api-response"></pre>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Tab 3: Transactions History -->
+            <!-- Tab: Transactions History -->
             <section id="transactions-tab" class="tab-content">
                 <div class="transactions-container">
                     <h3>📊 Transaction History</h3>

@@ -170,7 +170,7 @@ async def list_agents():
                 "agent_id": agent.agent_id,
                 "agent_type": agent.agent_type,
                 "created_at": agent.created_at.isoformat()
-            } for agent in agents]
+            } for agent in agents] if agents else []
         }
     finally:
         session.close()
