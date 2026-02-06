@@ -9,6 +9,7 @@ from app.agent.agent_key_loader import load_agent_keys
 from app.crypto_utils import KeyManager
 from app.database import get_db_session
 from app.models import Agent
+from app.config import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ async def merchant_agent_receive(request: A2AMessageRequest):
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
                 response = await client.post(
-                    "http://localhost:8000/api/v1/agents/fraud/receive",
+                    f"http://localhost:{settings.PORT}/api/v1/agents/fraud/receive",
                     json={"message": fraud_message}
                 )
                 fraud_result = response.json()
@@ -217,7 +218,7 @@ async def fraud_agent_receive(request: A2AMessageRequest):
             try:
                 async with httpx.AsyncClient(timeout=60.0) as client:
                     response = await client.post(
-                        "http://localhost:8000/api/v1/agents/payment/receive",
+                        f"http://localhost:{settings.PORT}/api/v1/agents/payment/receive",
                         json={"message": payment_message}
                     )
                     payment_result = response.json()

@@ -91,6 +91,29 @@ function displayA2AResults(result) {
     
     stepsDiv.innerHTML = '';
     
+    // Calculate revenue from this transaction (realistic payment processor fees)
+    const transactionAmount = result.final_result?.price || 100;
+    const revenue = {
+        transaction_percentage: transactionAmount * 0.008,  // 0.8% merchant discount rate
+        transaction_fixed: 0.15,  // Per-transaction fee
+        fraud_protection: 0.05,   // Fraud screening service
+        total: (transactionAmount * 0.008) + 0.15 + 0.05
+    };
+    
+    // Monthly recurring revenue (not shown per transaction, but tracked)
+    const monthly_recurring = {
+        agent_subscription: 49,    // $49/month per agent
+        merchant_platform: 29      // $29/month per merchant
+    };
+    
+    // Update header revenue counter
+    const currentRevenue = parseFloat(document.getElementById('header-revenue')?.textContent.replace('$', '') || 0);
+    const currentCount = parseInt(document.getElementById('header-txn-count')?.textContent || 0);
+    if (document.getElementById('header-revenue')) {
+        document.getElementById('header-revenue').textContent = '$' + (currentRevenue + revenue.total).toFixed(2);
+        document.getElementById('header-txn-count').textContent = currentCount + 1;
+    }
+    
     // Display agent results
     if (result.agents) {
         Object.keys(result.agents).forEach(agentType => {
@@ -103,6 +126,23 @@ function displayA2AResults(result) {
             };
             
             let agentDetails = '';
+            let revenueInfo = '';
+            
+            // Add revenue information for key steps
+            if (agentType === 'fraud') {
+                revenueInfo = `<div style="background: #ecfdf5; padding: 12px; border-radius: 6px; margin-top: 10px; border-left: 3px solid #10b981;">
+                    <div style="font-size: 12px; color: #065f46; font-weight: 600; margin-bottom: 5px;">💰 MERCHANT PAYS</div>
+                    <div style="color: #047857; font-size: 14px;">Fraud Protection Service: <strong>$${revenue.fraud_protection.toFixed(2)}</strong></div>
+                    <div style="color: #6b7280; font-size: 12px; margin-top: 3px;">AI-powered risk analysis</div>
+                </div>`;
+            } else if (agentType === 'payment_network') {
+                revenueInfo = `<div style="background: #ecfdf5; padding: 12px; border-radius: 6px; margin-top: 10px; border-left: 3px solid #10b981;">
+                    <div style="font-size: 12px; color: #065f46; font-weight: 600; margin-bottom: 5px;">💰 MERCHANT PAYS</div>
+                    <div style="color: #047857; font-size: 14px;">Transaction Fee: <strong>$${revenue.transaction_percentage.toFixed(2)}</strong> (0.8%)</div>
+                    <div style="color: #047857; font-size: 14px;">Gateway Fee: <strong>$${revenue.transaction_fixed.toFixed(2)}</strong></div>
+                    <div style="color: #6b7280; font-size: 12px; margin-top: 3px;">Lower than 2-3% card processing fees</div>
+                </div>`;
+            }
             
             if (agentType === 'shopping' && agent.product) {
                 agentDetails = `
@@ -156,6 +196,7 @@ function displayA2AResults(result) {
                         <span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>
                     </div>
                     ${agentDetails}
+                    ${revenueInfo}
                 </div>
             `;
         });
@@ -173,6 +214,15 @@ function displayA2AResults(result) {
                 <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
                 <h3 style="color: #10b981; margin-bottom: 10px; font-size: 24px;">Order Confirmed!</h3>
                 <p style="color: #6b7280; font-size: 14px; margin-bottom: 25px;">Your purchase has been completed successfully</p>
+                
+                <!-- Revenue Summary -->
+                <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
+                    <div style="font-size: 12px; opacity: 0.9; text-transform: uppercase; letter-spacing: 1px;">Platform Revenue from This Transaction</div>
+                    <div style="font-size: 36px; font-weight: bold; margin: 10px 0;">$${revenue.total.toFixed(2)}</div>
+                    <div style="font-size: 13px; opacity: 0.9;">0.8% + $0.20 per transaction (vs 2-3% for cards)</div>
+                    <div style="font-size: 13px; opacity: 0.8; margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.3); padding-top: 8px;">Plus: $49/mo agent subscription + $29/mo merchant platform fee</div>
+                    <a href="revenue_dashboard.html" target="_blank" style="display: inline-block; margin-top: 15px; background: white; color: #667eea; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">📊 View Full Revenue Dashboard</a>
+                </div>
                 
                 <div style="background: #f9fafb; padding: 25px; border-radius: 8px; margin-top: 20px; text-align: left; max-width: 500px; margin-left: auto; margin-right: auto;">
                     <div style="border-bottom: 1px solid #e5e7eb; padding-bottom: 15px; margin-bottom: 15px;">

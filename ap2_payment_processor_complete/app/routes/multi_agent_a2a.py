@@ -9,6 +9,7 @@ from app.a2a_messaging import A2AMessaging, AgentRegistry
 from app.agent.langgraph_agent import run_shopping_agent
 from app.agent.agent_key_loader import load_agent_keys
 from app.auth import DIDAuth
+from app.config import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -179,7 +180,7 @@ async def orchestrate_with_a2a(request: MultiAgentA2ARequest):
         # Send A2A message to merchant agent (synchronous chain takes time)
         async with httpx.AsyncClient() as client:
             merchant_response = await client.post(
-                "http://localhost:8000/api/v1/agents/merchant/receive",
+                f"http://localhost:{settings.PORT}/api/v1/agents/merchant/receive",
                 json={"message": merchant_message},
                 timeout=90.0  # Increased for synchronous A2A chain + GPM call
             )

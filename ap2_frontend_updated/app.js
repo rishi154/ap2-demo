@@ -1,5 +1,5 @@
 // Configuration
-const API_URL = 'http://localhost:8000/api/v1';
+const API_URL = 'http://localhost:8080/api/v1';
 
 // Global state
 let transactionHistory = [];

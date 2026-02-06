@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Revenue Dashboard - Agent Payment Platform</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .revenue-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        .revenue-amount {
+            font-size: 48px;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        .fee-breakdown {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .fee-item {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #10b981;
+        }
+        .fee-item.premium {
+            border-left-color: #f59e0b;
+        }
+        .fee-label {
+            font-size: 12px;
+            color: #6b7280;
+            text-transform: uppercase;
+            font-weight: 600;
+        }
+        .fee-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #10b981;
+            margin-top: 5px;
+        }
+        .projection-card {
+            background: #f0f9ff;
+            padding: 25px;
+            border-radius: 8px;
+            border-left: 4px solid #3b82f6;
+        }
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .metric-row:last-child {
+            border-bottom: none;
+            font-weight: bold;
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav class="navbar">
+            <div class="nav-content">
+                <h1 class="logo">💰 Revenue Dashboard</h1>
+                <a href="index.html" class="btn btn-secondary" style="text-decoration: none;">← Back to Demo</a>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <section class="hero">
+                <h2>Agent Payment Platform Revenue Model</h2>
+                <p>Real-time revenue tracking from agent transactions</p>
+            </section>
+
+            <!-- Live Revenue Counter -->
+            <div class="revenue-card">
+                <div style="font-size: 14px; opacity: 0.9;">TOTAL REVENUE (THIS SESSION)</div>
+                <div class="revenue-amount" id="total-revenue">$0.00</div>
+                <div style="font-size: 14px; opacity: 0.9; margin-top: 10px;">
+                    <span id="transaction-count">0</span> transactions processed
+                </div>
+            </div>
+
+            <!-- Fee Breakdown -->
+            <div class="demo-container">
+                <h3>💵 Revenue Per Transaction</h3>
+                <p>Every agent transaction generates multiple revenue streams</p>
+                
+                <div class="fee-breakdown" id="fee-breakdown">
+                    <div class="fee-item premium">
+                        <div class="fee-label">Transaction Fee (0.8%)</div>
+                        <div class="fee-value" id="transaction-pct-fee" style="color: #f59e0b;">$0.00</div>
+                        <div style="font-size: 12px; color: #6b7280; margin-top: 5px;">Merchant pays (vs 2-3% for cards)</div>
+                    </div>
+                    
+                    <div class="fee-item premium">
+                        <div class="fee-label">Gateway Fee</div>
+                        <div class="fee-value" id="transaction-fixed-fee" style="color: #f59e0b;">$0.00</div>
+                        <div style="font-size: 12px; color: #6b7280; margin-top: 5px;">Per transaction</div>
+                    </div>
+                    
+                    <div class="fee-item">
+                        <div class="fee-label">Fraud Protection</div>
+                        <div class="fee-value" id="fraud-fee">$0.00</div>
+                        <div style="font-size: 12px; color: #6b7280; margin-top: 5px;">AI-powered risk analysis</div>
+                    </div>
+                </div>
+                
+                <div style="background: #f0f9ff; padding: 20px; border-radius: 8px; margin-top: 20px; border-left: 4px solid #3b82f6;">
+                    <h4 style="margin-bottom: 15px; color: #1e40af;">💰 Monthly Recurring Revenue (Not Shown Above)</h4>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                        <div style="background: white; padding: 15px; border-radius: 6px;">
+                            <div style="font-size: 12px; color: #6b7280; text-transform: uppercase; font-weight: 600;">Agent Subscription</div>
+                            <div style="font-size: 24px; font-weight: bold; color: #3b82f6; margin-top: 5px;">$49/mo</div>
+                            <div style="font-size: 12px; color: #6b7280; margin-top: 5px;">Per agent using platform</div>
+                        </div>
+                        <div style="background: white; padding: 15px; border-radius: 6px;">
+                            <div style="font-size: 12px; color: #6b7280; text-transform: uppercase; font-weight: 600;">Merchant Platform</div>
+                            <div style="font-size: 24px; font-weight: bold; color: #3b82f6; margin-top: 5px;">$29/mo</div>
+                            <div style="font-size: 12px; color: #6b7280; margin-top: 5px;">Per merchant account</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Market Projections -->
+            <div class="demo-container" style="margin-top: 30px;">
+                <h3>📊 Market Opportunity Calculator</h3>
+                <p>Project revenue based on agent ecosystem growth</p>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin: 20px 0;">
+                    <div>
+                        <label style="display: block; margin-bottom: 8px; font-weight: 600;">Number of Agents</label>
+                        <input type="number" id="agent-count" value="10000" min="100" step="100" 
+                               style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px;"
+                               onchange="calculateProjections()">
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 8px; font-weight: 600;">Avg Transactions/Month</label>
+                        <input type="number" id="txn-per-agent" value="50" min="1" step="10"
+                               style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px;"
+                               onchange="calculateProjections()">
+                    </div>
+                    <div>
+                        <label style="display: block; margin-bottom: 8px; font-weight: 600;">Avg Transaction Amount</label>
+                        <input type="number" id="avg-amount" value="100" min="1" step="10"
+                               style="width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px;"
+                               onchange="calculateProjections()">
+                    </div>
+                </div>
+
+                <div class="projection-card">
+                    <h4 style="margin-bottom: 20px; color: #1f2937;">Revenue Projections</h4>
+                    
+                    <div class="metric-row">
+                        <span>Monthly Transactions</span>
+                        <span id="proj-monthly-txns">500,000</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Transaction Fee Revenue</span>
+                        <span id="proj-txn-revenue">$475,000</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Agent Subscription Revenue</span>
+                        <span id="proj-agent-revenue">$490,000</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Merchant Platform Revenue</span>
+                        <span id="proj-merchant-revenue">$145,000</span>
+                    </div>
+                    <div class="metric-row">
+                        <span>Total Monthly Revenue</span>
+                        <span id="proj-monthly-total" style="color: #10b981;">$1,090,000</span>
+                    </div>
+                    <div class="metric-row" style="background: #ecfdf5; margin: 15px -25px -25px -25px; padding: 20px 25px; border-radius: 0 0 8px 8px;">
+                        <span style="font-size: 20px;">Annual Revenue Projection</span>
+                        <span id="proj-annual-total" style="color: #10b981; font-size: 28px;">$13,080,000</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Value Proposition -->
+            <div class="demo-container" style="margin-top: 30px;">
+                <h3>🎯 Why Merchants & Agents Pay Us</h3>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px;">
+                    <div style="background: #f0f9ff; padding: 20px; border-radius: 8px; border-left: 4px solid #3b82f6;">
+                        <h4 style="color: #1e40af; margin-bottom: 15px;">🏪 For Merchants</h4>
+                        <ul style="line-height: 2; color: #374151;">
+                            <li>✅ Accept payments from AI agents</li>
+                            <li>✅ Fraud protection for agent transactions</li>
+                            <li>✅ Compliance & regulatory reporting</li>
+                            <li>✅ Dispute resolution services</li>
+                            <li>✅ Integration with existing systems</li>
+                        </ul>
+                    </div>
+                    
+                    <div style="background: #ecfdf5; padding: 20px; border-radius: 8px; border-left: 4px solid #10b981;">
+                        <h4 style="color: #065f46; margin-bottom: 15px;">🤖 For AI Agents</h4>
+                        <ul style="line-height: 2; color: #374151;">
+                            <li>✅ Trusted certification (required by merchants)</li>
+                            <li>✅ Access to merchant network</li>
+                            <li>✅ Secure A2A communication infrastructure</li>
+                            <li>✅ Payment routing & settlement</li>
+                            <li>✅ Transaction history & receipts</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Competitive Advantage -->
+            <div class="demo-container" style="margin-top: 30px;">
+                <h3>🏆 Our Competitive Moat</h3>
+                <div style="background: #fef3c7; padding: 25px; border-radius: 8px; border-left: 4px solid #f59e0b; margin-top: 20px;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px;">
+                        <div>
+                            <h4 style="color: #92400e; margin-bottom: 10px;">What We Already Have:</h4>
+                            <ul style="line-height: 2; color: #78350f;">
+                                <li>✅ Banking relationships</li>
+                                <li>✅ Fraud detection expertise</li>
+                                <li>✅ Compliance infrastructure</li>
+                                <li>✅ Payment network integrations</li>
+                                <li>✅ Merchant trust & relationships</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 style="color: #92400e; margin-bottom: 10px;">What Competitors Lack:</h4>
+                            <ul style="line-height: 2; color: #78350f;">
+                                <li>❌ Agent-specific fraud models</li>
+                                <li>❌ A2A communication infrastructure</li>
+                                <li>❌ Agent certification programs</li>
+                                <li>❌ Mandate validation systems</li>
+                                <li>❌ Agent payment expertise</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000/api/v1';
+        let totalRevenue = 0;
+        let transactionCount = 0;
+
+        // Fee structure (realistic payment processor fees)
+        const FEES = {
+            transaction_percentage: 0.008,  // 0.8% merchant discount rate
+            transaction_fixed: 0.15,        // Per-transaction gateway fee
+            fraud_protection: 0.05,         // Fraud screening service
+            
+            // Monthly recurring (not per-transaction)
+            agent_subscription: 49,         // $49/month per agent
+            merchant_platform: 29           // $29/month per merchant
+        };
+
+        function updateRevenue(transactionAmount) {
+            const fees = {
+                transaction_pct: transactionAmount * FEES.transaction_percentage,
+                transaction_fixed: FEES.transaction_fixed,
+                fraud: FEES.fraud_protection
+            };
+
+            const total = fees.transaction_pct + fees.transaction_fixed + fees.fraud;
+            
+            totalRevenue += total;
+            transactionCount++;
+
+            document.getElementById('total-revenue').textContent = '$' + totalRevenue.toFixed(2);
+            document.getElementById('transaction-count').textContent = transactionCount;
+            
+            document.getElementById('transaction-pct-fee').textContent = '$' + fees.transaction_pct.toFixed(2);
+            document.getElementById('transaction-fixed-fee').textContent = '$' + fees.transaction_fixed.toFixed(2);
+            document.getElementById('fraud-fee').textContent = '$' + fees.fraud.toFixed(2);
+        }
+
+        function calculateProjections() {
+            const agentCount = parseInt(document.getElementById('agent-count').value);
+            const txnPerAgent = parseInt(document.getElementById('txn-per-agent').value);
+            const avgAmount = parseFloat(document.getElementById('avg-amount').value);
+
+            const monthlyTxns = agentCount * txnPerAgent;
+            
+            // Transaction revenue: 0.8% + $0.15 + $0.05 per transaction
+            const txnRevenue = monthlyTxns * ((avgAmount * 0.008) + 0.15 + 0.05);
+            
+            // Agent subscriptions: $49/month per agent
+            const agentRevenue = agentCount * 49;
+            
+            // Merchant platform fees: Assume 1 merchant per 2 agents
+            const merchantCount = Math.floor(agentCount / 2);
+            const merchantRevenue = merchantCount * 29;
+            
+            const monthlyTotal = txnRevenue + agentRevenue + merchantRevenue;
+            const annualTotal = monthlyTotal * 12;
+
+            document.getElementById('proj-monthly-txns').textContent = monthlyTxns.toLocaleString();
+            document.getElementById('proj-txn-revenue').textContent = '$' + Math.round(txnRevenue).toLocaleString();
+            document.getElementById('proj-agent-revenue').textContent = '$' + agentRevenue.toLocaleString();
+            document.getElementById('proj-merchant-revenue').textContent = '$' + merchantRevenue.toLocaleString();
+            document.getElementById('proj-monthly-total').textContent = '$' + Math.round(monthlyTotal).toLocaleString();
+            document.getElementById('proj-annual-total').textContent = '$' + Math.round(annualTotal).toLocaleString();
+        }
+
+        // Poll for new transactions
+        async function pollTransactions() {
+            try {
+                const response = await fetch(`${API_URL}/transactions/`);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.transactions && data.transactions.length > transactionCount) {
+                        const newTxns = data.transactions.slice(transactionCount);
+                        newTxns.forEach(txn => {
+                            updateRevenue(txn.amount || 100);
+                        });
+                    }
+                }
+            } catch (error) {
+                console.log('Polling error:', error);
+            }
+        }
+
+        // Initialize
+        calculateProjections();
+        setInterval(pollTransactions, 3000);
+
+        // Simulate demo transaction for testing
+        setTimeout(() => {
+            updateRevenue(89.99);
+        }, 1000);
+    </script>
+</body>
+</html>

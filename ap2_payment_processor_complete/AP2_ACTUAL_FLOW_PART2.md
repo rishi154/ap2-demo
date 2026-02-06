@@ -221,7 +221,7 @@ This is where FULL user authorization checks happen!
    }
 ```
 
-**Sub-step 2.4.2: Verify Agent Certification**
+**Sub-step 2.4.2: Verify Agent Certification (Self-Check)**
 ```
 1. Agent calls: AgentVerification.verify_agent_certified(
      agent_did="did:key:z6MkAgent456...",
@@ -242,6 +242,11 @@ This is where FULL user authorization checks happen!
    ✓ Issuer is Agent Certification Authority
 
 4. Returns: (True, None) if certified, (False, error_message) if not
+
+⚠️ NOTE: This is SELF-VERIFICATION (agent checking itself)
+   - Useful for defensive programming and early error detection
+   - NOT a security control (agent could skip this check)
+   - Real verification happens when Merchant Agent receives A2A message (see Part 3)
 ```
 
 **Sub-step 2.4.3: Verify User DID Exists (FIRST USER VALIDATION!)**

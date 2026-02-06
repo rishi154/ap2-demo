@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Model - Money Flow</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .flow-diagram {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin: 30px 0;
+        }
+        .flow-step {
+            display: flex;
+            align-items: center;
+            margin: 30px 0;
+            padding: 25px;
+            background: #f9fafb;
+            border-radius: 8px;
+            position: relative;
+        }
+        .flow-step::after {
+            content: '↓';
+            position: absolute;
+            bottom: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 30px;
+            color: #10b981;
+        }
+        .flow-step:last-child::after {
+            content: '';
+        }
+        .actor {
+            flex: 0 0 150px;
+            text-align: center;
+        }
+        .actor-icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+        .actor-name {
+            font-weight: 600;
+            color: #374151;
+        }
+        .action {
+            flex: 1;
+            padding: 0 30px;
+        }
+        .action-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #111827;
+            margin-bottom: 8px;
+        }
+        .action-desc {
+            color: #6b7280;
+            font-size: 14px;
+        }
+        .revenue {
+            flex: 0 0 200px;
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .revenue-amount {
+            font-size: 28px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .revenue-label {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        .total-box {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            border-radius: 12px;
+            text-align: center;
+            margin-top: 40px;
+        }
+        .total-amount {
+            font-size: 64px;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav class="navbar">
+            <div class="nav-content">
+                <h1 class="logo">💰 Business Model: Money Flow</h1>
+                <a href="index.html" class="btn btn-secondary" style="text-decoration: none;">← Back to Demo</a>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <section class="hero">
+                <h2>Where We Make Money: Every Transaction</h2>
+                <p>Follow the money through a single $100 agent purchase</p>
+            </section>
+
+            <div class="flow-diagram">
+                <h3 style="text-align: center; margin-bottom: 40px; color: #111827;">Transaction Flow & Revenue Capture</h3>
+
+                <!-- Step 1: Transaction Processing -->
+                <div class="flow-step">
+                    <div class="actor">
+                        <div class="actor-icon">💳</div>
+                        <div class="actor-name">Payment Processing</div>
+                    </div>
+                    <div class="action">
+                        <div class="action-title">1. Transaction Authorization</div>
+                        <div class="action-desc">We process the payment, handle authorization, and manage settlement. Lower fees than traditional card processing.</div>
+                    </div>
+                    <div class="revenue">
+                        <div class="revenue-amount">$0.80</div>
+                        <div class="revenue-label">0.8% of $100</div>
+                    </div>
+                </div>
+
+                <!-- Step 2: Gateway Fee -->
+                <div class="flow-step">
+                    <div class="actor">
+                        <div class="actor-icon">🚪</div>
+                        <div class="actor-name">Payment Gateway</div>
+                    </div>
+                    <div class="action">
+                        <div class="action-title">2. Gateway & Infrastructure</div>
+                        <div class="action-desc">Per-transaction fee for API access, routing, and infrastructure. Standard in payment processing.</div>
+                    </div>
+                    <div class="revenue">
+                        <div class="revenue-amount">$0.15</div>
+                        <div class="revenue-label">Fixed Fee</div>
+                    </div>
+                </div>
+
+                <!-- Step 3: Fraud Detection -->
+                <div class="flow-step">
+                    <div class="actor">
+                        <div class="actor-icon">🛡️</div>
+                        <div class="actor-name">Fraud Detection</div>
+                    </div>
+                    <div class="action">
+                        <div class="action-title">3. AI-Powered Fraud Screening</div>
+                        <div class="action-desc">Our proprietary AI models analyze transaction risk, agent behavior patterns, and fraud indicators.</div>
+                    </div>
+                    <div class="revenue">
+                        <div class="revenue-amount">$0.05</div>
+                        <div class="revenue-label">Risk Analysis</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Total Revenue -->
+            <div class="total-box">
+                <div style="font-size: 14px; opacity: 0.9; text-transform: uppercase; letter-spacing: 1px;">Total Merchant Pays Per Transaction</div>
+                <div class="total-amount">$1.00</div>
+                <div style="font-size: 16px; opacity: 0.9; margin-bottom: 30px;">0.8% + $0.20 (vs 2-3% for card processing)</div>
+                
+                <div style="border-top: 1px solid rgba(255,255,255,0.3); padding-top: 30px; margin-top: 30px;">
+                    <div style="font-size: 14px; opacity: 0.9; margin-bottom: 15px;">SCALE THIS TO:</div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; text-align: center;">
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold;">500K</div>
+                            <div style="font-size: 12px; opacity: 0.8;">transactions/month</div>
+                            <div style="font-size: 20px; font-weight: bold; margin-top: 10px;">$475K/mo</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold;">5M</div>
+                            <div style="font-size: 12px; opacity: 0.8;">transactions/month</div>
+                            <div style="font-size: 20px; font-weight: bold; margin-top: 10px;">$4.75M/mo</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 24px; font-weight: bold;">50M</div>
+                            <div style="font-size: 12px; opacity: 0.8;">transactions/month</div>
+                            <div style="font-size: 20px; font-weight: bold; margin-top: 10px;">$47.5M/mo</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Additional Revenue -->
+            <div class="demo-container" style="margin-top: 40px;">
+                <h3>💰 Plus: Monthly Recurring Revenue</h3>
+                <div style="background: #ecfdf5; padding: 30px; border-radius: 8px; border-left: 4px solid #10b981; margin-top: 20px;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px;">
+                        <div>
+                            <div style="font-size: 18px; font-weight: 600; color: #065f46; margin-bottom: 10px;">Agent Platform Subscriptions</div>
+                            <div style="color: #047857; line-height: 1.8;">
+                                <div>• $49/month per agent</div>
+                                <div>• API access & certification</div>
+                                <div>• Unlimited transactions</div>
+                            </div>
+                            <div style="text-align: center; margin-top: 15px; padding-top: 15px; border-top: 1px solid #d1fae5;">
+                                <div style="font-size: 14px; color: #065f46;">10,000 agents</div>
+                                <div style="font-size: 32px; font-weight: bold; color: #10b981;">$490K/mo</div>
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size: 18px; font-weight: 600; color: #065f46; margin-bottom: 10px;">Merchant Platform Fees</div>
+                            <div style="color: #047857; line-height: 1.8;">
+                                <div>• $29/month per merchant</div>
+                                <div>• Dashboard & reporting</div>
+                                <div>• Accept agent payments</div>
+                            </div>
+                            <div style="text-align: center; margin-top: 15px; padding-top: 15px; border-top: 1px solid #d1fae5;">
+                                <div style="font-size: 14px; color: #065f46;">5,000 merchants</div>
+                                <div style="font-size: 32px; font-weight: bold; color: #10b981;">$145K/mo</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Value Proposition -->
+            <div class="demo-container" style="margin-top: 40px;">
+                <h3>🎯 Why This Works</h3>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px;">
+                    <div style="background: #f0f9ff; padding: 25px; border-radius: 8px; border-left: 4px solid #3b82f6;">
+                        <h4 style="color: #1e40af; margin-bottom: 15px;">For Our Company</h4>
+                        <ul style="line-height: 2; color: #1e3a8a;">
+                            <li>✅ New revenue stream (not cannibalizing existing)</li>
+                            <li>✅ Leverage existing infrastructure</li>
+                            <li>✅ Higher margins than traditional processing</li>
+                            <li>✅ First-mover advantage in agent economy</li>
+                            <li>✅ Network effects (more agents = more merchants)</li>
+                        </ul>
+                    </div>
+                    
+                    <div style="background: #fef3c7; padding: 25px; border-radius: 8px; border-left: 4px solid #f59e0b;">
+                        <h4 style="color: #92400e; margin-bottom: 15px;">For Customers</h4>
+                        <ul style="line-height: 2; color: #78350f;">
+                            <li>✅ Merchants: Accept agent payments safely</li>
+                            <li>✅ Agents: Access to merchant network</li>
+                            <li>✅ Users: Secure autonomous shopping</li>
+                            <li>✅ Lower fees than traditional cards (0.8% vs 2-3%)</li>
+                            <li>✅ Trusted intermediary for disputes</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Call to Action -->
+            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 50px; border-radius: 12px; text-align: center; margin: 40px 0;">
+                <h2 style="margin-bottom: 20px;">The Opportunity</h2>
+                <div style="font-size: 18px; line-height: 1.8; margin-bottom: 30px; opacity: 0.95;">
+                    AI agents will conduct <strong>$500B+ in transactions by 2030</strong>.<br>
+                    We can capture <strong>1% of that market = $5B annual revenue</strong>.<br>
+                    <strong>But only if we move now.</strong>
+                </div>
+                <div style="display: flex; gap: 20px; justify-content: center; margin-top: 30px;">
+                    <a href="revenue_dashboard.html" target="_blank" class="btn" style="background: white; color: #667eea; text-decoration: none; padding: 15px 30px; font-weight: 600;">📊 View Revenue Dashboard</a>
+                    <a href="index.html" class="btn" style="background: rgba(255,255,255,0.2); color: white; text-decoration: none; padding: 15px 30px; font-weight: 600; border: 2px solid white;">🚀 Try Live Demo</a>
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
