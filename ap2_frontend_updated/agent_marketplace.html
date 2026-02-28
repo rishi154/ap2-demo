@@ -265,7 +265,6 @@
                             `${userId} (${userData.did.substring(0, 40)}...)`;
                         
                         showAlert(`User loaded: ${userId}`, 'success');
-                        loadAgents();
                     } else {
                         showAlert(`User ${userId} not found in database. Please register again.`, 'error');
                     }
@@ -280,7 +279,6 @@
                     document.getElementById('userDid').textContent = 
                         `${userId} (${userData.did.substring(0, 40)}...)`;
                     showAlert(`User loaded: ${userId} (not verified)`, 'success');
-                    loadAgents();
                 }
             } catch (e) {
                 console.error('Error loading user:', e);
@@ -465,7 +463,8 @@
 
         // Load agents on page load
         window.onload = () => {
-            loadUserFromStorage();
+            loadAgents(); // Always load agents
+            loadUserFromStorage(); // Try to load user if exists
         };
     </script>
 </body>

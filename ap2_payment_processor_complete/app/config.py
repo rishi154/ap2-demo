@@ -33,6 +33,18 @@ class Settings(BaseSettings):
     GLOBAL_PAYMENTS_TERMINAL_ID: str = os.getenv("GLOBAL_PAYMENTS_TERMINAL_ID", "18684561000001")
     GLOBAL_PAYMENTS_API_KEY: str = os.getenv("GLOBAL_PAYMENTS_API_KEY", "ND38ZA6J1M6IW3YMWZPLSWG8FWEJ72F1")
     DEFAULT_TAX_RATE: float = float(os.getenv("DEFAULT_TAX_RATE", "0.0825"))
+    
+    # Identity Provider: "local" or "entra"
+    DID_PROVIDER: str = os.getenv("DID_PROVIDER", "local")
+    VC_PROVIDER: str = os.getenv("VC_PROVIDER", "local")
+    
+    # Microsoft Entra Verified ID
+    ENTRA_TENANT_ID: str = os.getenv("ENTRA_TENANT_ID", "")
+    ENTRA_CLIENT_ID: str = os.getenv("ENTRA_CLIENT_ID", "")
+    ENTRA_CLIENT_SECRET: str = os.getenv("ENTRA_CLIENT_SECRET", "")
+    ENTRA_ISSUER_DID: str = os.getenv("ENTRA_ISSUER_DID", "")
+    ENTRA_VERIFIER_DID: str = os.getenv("ENTRA_VERIFIER_DID", "")
+    ENTRA_API_ENDPOINT: str = os.getenv("ENTRA_API_ENDPOINT", "")
 
     class Config:
         env_file = ".env"
