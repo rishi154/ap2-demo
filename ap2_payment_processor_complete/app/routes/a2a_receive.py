@@ -57,6 +57,32 @@ async def merchant_agent_receive(message: A2AMessageReceive):
     msg_type = message.get_message_type()
     logger.info(f"[MERCHANT AGENT] Received A2A message: {msg_type}")
     
+    # Verify message signature
+    if message.jws or (hasattr(message, 'signature') and message.signature):
+        from app.didcomm_messaging import DIDCommMessaging
+        from app.crypto_utils import KeyManager
+        from app.database import get_db_session
+        from app.models import Agent
+        
+        session = get_db_session()
+        try:
+            # Get sender's public key
+            sender_did = message.get_from_did()
+            sender_agent = session.query(Agent).filter_by(did=sender_did).first()
+            
+            if not sender_agent:
+                raise HTTPException(401, f"Unknown sender DID: {sender_did}")
+            
+            sender_public_key = KeyManager.load_public_key(sender_agent.public_key)
+            
+            # Verify signature
+            if not DIDCommMessaging.verify_signed_message(message.dict(), sender_public_key):
+                raise HTTPException(401, "Invalid message signature")
+            
+            logger.info(f"[MERCHANT AGENT] ✓ Signature verified from {sender_did[:30]}...")
+        finally:
+            session.close()
+    
     if msg_type == "create_cart":
         from app.a2a_client import A2AClient
         from app.agent.agent_key_loader import load_agent_keys
@@ -112,6 +138,30 @@ async def fraud_agent_receive(message: A2AMessageReceive):
     msg_type = message.get_message_type()
     logger.info(f"[FRAUD AGENT] Received A2A message: {msg_type}")
     
+    # Verify message signature
+    if message.jws or (hasattr(message, 'signature') and message.signature):
+        from app.didcomm_messaging import DIDCommMessaging
+        from app.crypto_utils import KeyManager
+        from app.database import get_db_session
+        from app.models import Agent
+        
+        session = get_db_session()
+        try:
+            sender_did = message.get_from_did()
+            sender_agent = session.query(Agent).filter_by(did=sender_did).first()
+            
+            if not sender_agent:
+                raise HTTPException(401, f"Unknown sender DID: {sender_did}")
+            
+            sender_public_key = KeyManager.load_public_key(sender_agent.public_key)
+            
+            if not DIDCommMessaging.verify_signed_message(message.dict(), sender_public_key):
+                raise HTTPException(401, "Invalid message signature")
+            
+            logger.info(f"[FRAUD AGENT] ✓ Signature verified from {sender_did[:30]}...")
+        finally:
+            session.close()
+    
     if msg_type == "check_fraud":
         from app.a2a_client import A2AClient
         from app.agent.agent_key_loader import load_agent_keys
@@ -166,6 +216,30 @@ async def payment_agent_receive(message: A2AMessageReceive):
     """Payment network agent receives A2A messages"""
     msg_type = message.get_message_type()
     logger.info(f"[PAYMENT AGENT] Received A2A message: {msg_type}")
+    
+    # Verify message signature
+    if message.jws or (hasattr(message, 'signature') and message.signature):
+        from app.didcomm_messaging import DIDCommMessaging
+        from app.crypto_utils import KeyManager
+        from app.database import get_db_session
+        from app.models import Agent
+        
+        session = get_db_session()
+        try:
+            sender_did = message.get_from_did()
+            sender_agent = session.query(Agent).filter_by(did=sender_did).first()
+            
+            if not sender_agent:
+                raise HTTPException(401, f"Unknown sender DID: {sender_did}")
+            
+            sender_public_key = KeyManager.load_public_key(sender_agent.public_key)
+            
+            if not DIDCommMessaging.verify_signed_message(message.dict(), sender_public_key):
+                raise HTTPException(401, "Invalid message signature")
+            
+            logger.info(f"[PAYMENT AGENT] ✓ Signature verified from {sender_did[:30]}...")
+        finally:
+            session.close()
     
     if msg_type == "authorize_payment":
         import time

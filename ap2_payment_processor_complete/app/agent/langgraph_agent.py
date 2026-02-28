@@ -381,8 +381,9 @@ def create_cart_mandate(state: AgentState) -> AgentState:
     from app.services.scope_enforcement import ScopeEnforcement
     from app.database import get_db_session
     from app.models import User, VerifiableCredential
+    import uuid
     
-    cart_id = f"cart_agent_{state['user_id'][:8]}"
+    cart_id = f"cart_{uuid.uuid4().hex[:16]}"
     
     try:
         agent_keys = load_agent_keys("system_shopping_agent")
@@ -557,6 +558,7 @@ def authorize_payment(state: AgentState) -> AgentState:
     from app.crypto_utils import Signer
     from app.agent.agent_key_loader import load_agent_keys
     from app.mandate_storage import MandateStorage
+    import uuid
     
     # Verify cart mandate exists before creating payment mandate
     if not MandateStorage.verify_cart_mandate_exists(state['cart_mandate_id']):
@@ -575,7 +577,7 @@ def authorize_payment(state: AgentState) -> AgentState:
     logger.info(f"    Agent presence signal: {modality}")
     logger.info(f"    Risk assessment: {'Higher' if modality == 'human_not_present' else 'Lower'}")
     
-    payment_id = f"payment_agent_{state['user_id'][:8]}"
+    payment_id = f"payment_{uuid.uuid4().hex[:16]}"
     
     try:
         agent_keys = load_agent_keys("system_shopping_agent")
@@ -714,8 +716,21 @@ def create_shopping_agent():
     
     workflow.add_edge("interpret", "search")
     workflow.add_edge("search", "compare")
-    workflow.add_edge("compare", "cart")
-    workflow.add_edge("cart", "payment")
+    
+    # After compare, check for errors before cart
+    workflow.add_conditional_edges(
+        "compare",
+        lambda state: "error" if state.get('error') else "continue",
+        {"error": END, "continue": "cart"}
+    )
+    
+    # After cart, check for errors before payment
+    workflow.add_conditional_edges(
+        "cart",
+        lambda state: "error" if state.get('error') else "continue",
+        {"error": END, "continue": "payment"}
+    )
+    
     workflow.add_edge("payment", "complete")
     workflow.add_edge("complete", END)
     

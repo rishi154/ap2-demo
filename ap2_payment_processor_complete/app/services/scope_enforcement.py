@@ -17,6 +17,14 @@ class ScopeEnforcement:
             (is_valid, error_message)
         """
         try:
+            # Check VC expiration date first
+            vc_expiration = vc.get("expirationDate")
+            if vc_expiration:
+                expiry = datetime.fromisoformat(vc_expiration.replace("Z", ""))
+                if datetime.utcnow() > expiry:
+                    logger.warning(f"[Scope] VC expired: {vc_expiration}")
+                    return False, f"Credential expired on {vc_expiration}"
+            
             credential_subject = vc.get("credentialSubject", {})
             payment_scope = credential_subject.get("paymentScope")
             
@@ -29,13 +37,13 @@ class ScopeEnforcement:
                 logger.warning(f"[Scope] Amount ${amount} exceeds max ${max_amount}")
                 return False, f"Amount ${amount} exceeds authorized limit ${max_amount}"
             
-            # Check validUntil
+            # Check validUntil (payment scope expiry)
             valid_until = payment_scope.get("validUntil")
             if valid_until:
                 expiry = datetime.fromisoformat(valid_until.replace("Z", ""))
                 if datetime.utcnow() > expiry:
-                    logger.warning(f"[Scope] Authorization expired: {valid_until}")
-                    return False, f"Authorization expired on {valid_until}"
+                    logger.warning(f"[Scope] Payment scope expired: {valid_until}")
+                    return False, f"Payment authorization expired on {valid_until}"
             
             # Check allowedMerchants
             allowed_merchants = payment_scope.get("allowedMerchants")
