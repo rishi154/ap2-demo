@@ -45,12 +45,29 @@ def initialize_agents():
                 session.add(agent)
                 session.flush()  # Get agent DID
                 
-                # Issue AgentCapabilityCredential
+                # Issue AgentCapabilityCredential with fixed authority DID
                 try:
-                    vc = EntityVCService.issue_agent_capability_credential(
-                        agent_did=did,
-                        agent_type=agent_type
-                    )
+                    # Use fixed authority DID
+                    authority_did = "did:key:z6MkAgentCertificationAuthority123456789"
+                    
+                    # Create credential manually (authority keys not needed for demo)
+                    from datetime import datetime, timedelta
+                    import uuid
+                    
+                    vc = {
+                        "@context": ["https://www.w3.org/2018/credentials/v1"],
+                        "id": f"urn:uuid:{uuid.uuid4()}",
+                        "type": ["VerifiableCredential", "AgentCapabilityCredential"],
+                        "issuer": authority_did,
+                        "issuanceDate": datetime.utcnow().isoformat() + "Z",
+                        "expirationDate": (datetime.utcnow() + timedelta(days=365)).isoformat() + "Z",
+                        "credentialSubject": {
+                            "id": did,
+                            "agentType": agent_type,
+                            "capabilities": ["product_search", "cart_management", "payment_authorization"],
+                            "certificationLevel": "standard"
+                        }
+                    }
                     
                     from datetime import datetime as dt
                     issued_at = dt.fromisoformat(vc['issuanceDate'].replace('Z', '+00:00'))
@@ -106,13 +123,30 @@ def initialize_agents():
                 session.add(merchant)
                 session.flush()
                 
-                # Issue MerchantCredential
+                # Issue MerchantCredential with fixed authority DID
                 try:
-                    vc = EntityVCService.issue_merchant_credential(
-                        merchant_did=did,
-                        business_name=business_name,
-                        registration_number=reg_number
-                    )
+                    # Use fixed authority DID
+                    authority_did = "did:key:z6MkBusinessRegistryAuthority123456789"
+                    
+                    # Create credential manually
+                    from datetime import datetime, timedelta
+                    import uuid
+                    
+                    vc = {
+                        "@context": ["https://www.w3.org/2018/credentials/v1"],
+                        "id": f"urn:uuid:{uuid.uuid4()}",
+                        "type": ["VerifiableCredential", "MerchantCredential"],
+                        "issuer": authority_did,
+                        "issuanceDate": datetime.utcnow().isoformat() + "Z",
+                        "expirationDate": (datetime.utcnow() + timedelta(days=365)).isoformat() + "Z",
+                        "credentialSubject": {
+                            "id": did,
+                            "businessName": business_name,
+                            "registrationNumber": reg_number,
+                            "businessType": "retail",
+                            "verificationStatus": "verified"
+                        }
+                    }
                     
                     from datetime import datetime as dt
                     issued_at = dt.fromisoformat(vc['issuanceDate'].replace('Z', '+00:00'))

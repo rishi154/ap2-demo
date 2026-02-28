@@ -124,31 +124,48 @@ class TrustRegistry:
     @classmethod
     def initialize_authorities(cls):
         """Initialize default authorities on startup"""
-        # Register Business Registry Authority
-        if "MerchantCredential" not in cls.TRUSTED_AUTHORITIES or not cls.TRUSTED_AUTHORITIES["MerchantCredential"]:
-            cls.register_authority(
-                "MerchantCredential",
-                "Global Business Registry Authority",
-                "government"
-            )
+        # Use fixed DIDs for authorities (don't regenerate on each startup)
         
-        # Register Agent Certification Authority
-        if "AgentCapabilityCredential" not in cls.TRUSTED_AUTHORITIES or not cls.TRUSTED_AUTHORITIES["AgentCapabilityCredential"]:
-            cls.register_authority(
-                "AgentCapabilityCredential",
-                "AI Agent Certification Authority",
-                "industry"
-            )
+        # Fixed Business Registry Authority
+        if "MerchantCredential" not in cls.TRUSTED_AUTHORITIES:
+            cls.TRUSTED_AUTHORITIES["MerchantCredential"] = {}
         
-        # Register Financial Regulator
-        if "PaymentProcessorCredential" not in cls.TRUSTED_AUTHORITIES or not cls.TRUSTED_AUTHORITIES["PaymentProcessorCredential"]:
-            cls.register_authority(
-                "PaymentProcessorCredential",
-                "Financial Services Regulatory Authority",
-                "government"
-            )
+        business_registry_did = "did:key:z6MkBusinessRegistryAuthority123456789"
+        if business_registry_did not in cls.TRUSTED_AUTHORITIES["MerchantCredential"]:
+            cls.TRUSTED_AUTHORITIES["MerchantCredential"][business_registry_did] = {
+                "name": "Global Business Registry Authority",
+                "type": "government",
+                "jurisdiction": "global"
+            }
+            logger.info(f"[TrustRegistry] ✓ Registered authority: Global Business Registry Authority ({business_registry_did[:50]}...)")
         
-        logger.info(f"[TrustRegistry] ✓ Initialized {len(cls._authority_cache)} authorities")
+        # Fixed Agent Certification Authority
+        if "AgentCapabilityCredential" not in cls.TRUSTED_AUTHORITIES:
+            cls.TRUSTED_AUTHORITIES["AgentCapabilityCredential"] = {}
+        
+        agent_cert_did = "did:key:z6MkAgentCertificationAuthority123456789"
+        if agent_cert_did not in cls.TRUSTED_AUTHORITIES["AgentCapabilityCredential"]:
+            cls.TRUSTED_AUTHORITIES["AgentCapabilityCredential"][agent_cert_did] = {
+                "name": "AI Agent Certification Authority",
+                "type": "industry",
+                "jurisdiction": "global"
+            }
+            logger.info(f"[TrustRegistry] ✓ Registered authority: AI Agent Certification Authority ({agent_cert_did[:50]}...)")
+        
+        # Fixed Financial Regulator
+        if "PaymentProcessorCredential" not in cls.TRUSTED_AUTHORITIES:
+            cls.TRUSTED_AUTHORITIES["PaymentProcessorCredential"] = {}
+        
+        financial_did = "did:key:z6MkFinancialRegulatoryAuthority123456789"
+        if financial_did not in cls.TRUSTED_AUTHORITIES["PaymentProcessorCredential"]:
+            cls.TRUSTED_AUTHORITIES["PaymentProcessorCredential"][financial_did] = {
+                "name": "Financial Services Regulatory Authority",
+                "type": "government",
+                "jurisdiction": "global"
+            }
+            logger.info(f"[TrustRegistry] ✓ Registered authority: Financial Services Regulatory Authority ({financial_did[:50]}...)")
+        
+        logger.info(f"[TrustRegistry] ✓ Initialized 3 authorities")
     
     @classmethod
     def get_authority_for_credential_type(cls, credential_type: str) -> Optional[Dict]:

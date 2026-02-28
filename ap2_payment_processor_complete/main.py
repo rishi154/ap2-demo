@@ -10,7 +10,7 @@ from app.config import settings
 from app.routes import (
     transactions, users, 
     merchants, agents, mandates, 
-    credentials, a2a_agents, multi_agent_a2a,
+    credentials, a2a_agents, multi_agent_a2a, multi_agent_stream,
     did_resolver, verifiable_credentials, audit, vc_delegation,
     entity_credentials, agent_marketplace
 )
@@ -49,6 +49,7 @@ app.include_router(vc_delegation.router, prefix="/api/v1/vc", tags=["vc-delegati
 app.include_router(entity_credentials.router, tags=["entity-credentials"])
 # A2A-only flow (traditional flow removed for simplicity)
 app.include_router(multi_agent_a2a.router, prefix="/api/v1/multi-agent", tags=["multi-agent-a2a"])
+app.include_router(multi_agent_stream.router, prefix="/api/v1/multi-agent", tags=["multi-agent-stream"])
 app.include_router(a2a_agents.router, prefix="/api/v1", tags=["a2a-agents"])
 app.include_router(mandates.router, prefix="/api/v1/mandates", tags=["mandates"])
 app.include_router(credentials.router, prefix="/api/v1/credentials", tags=["credentials"])

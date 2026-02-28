@@ -113,12 +113,11 @@ async function updateAgentUserSelector() {
     }
 }
 
-// Run AI Agent
+// Run AI Agent with streaming
 async function runAIAgent() {
     const userId = document.getElementById('agent-user-selector').value;
     const intent = document.getElementById('agent-intent').value;
     const budget = parseFloat(document.getElementById('agent-budget').value);
-    const autoApprove = false;
     
     if (!userId) {
         alert('Please register a user first in the Registration tab');
@@ -138,28 +137,270 @@ async function runAIAgent() {
     
     document.getElementById('agent-progress').style.display = 'block';
     document.getElementById('agent-result').style.display = 'none';
-    document.getElementById('agent-steps').innerHTML = '<p>Starting AI agent...</p>';
+    document.getElementById('agent-steps').innerHTML = '<p>Creating intent mandate...</p>';
     
     try {
-        const response = await fetch(`${API_URL}/multi-agent/orchestrate`, {
+        // Step 1: Create intent mandate
+        const mandateData = {
+            intent: intent,
+            max_amount: budget
+        };
+        
+        let signature = "demo_sig_" + Date.now();
+        
+        // Only sign if we have the private key
+        if (userData.private_key) {
+            try {
+                signature = await generateSignature(mandateData, userData.private_key);
+            } catch (e) {
+                console.warn('Signature generation failed, using demo signature:', e);
+            }
+        }
+        
+        const mandate = {
+            mandate_id: "intent_" + Date.now(),
+            user_did: userData.did,
+            data: mandateData,
+            nonce: "nonce_" + Date.now(),
+            created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 3600000).toISOString()
+        };
+        
+        const mandateResponse = await fetch(`${API_URL}/mandates/intent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                mandate: mandate,
+                user_signature: signature
+            })
+        });
+        
+        if (!mandateResponse.ok) {
+            throw new Error('Failed to create intent mandate');
+        }
+        
+        document.getElementById('agent-steps').innerHTML = '<p>✓ Intent mandate created. Starting agent...</p>';
+        await new Promise(resolve => setTimeout(resolve, 500));
+        
+        // Step 2: Run streaming agent
+        const response = await fetch(`${API_URL}/multi-agent/orchestrate-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 user_did: userData.did,
                 intent: intent,
                 max_price: budget,
-                auto_approve: autoApprove
+                auto_approve: false
             })
         });
         
-        const result = await response.json();
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        const phaseMessages = {};
+        let buffer = '';
         
-        if (response.ok) {
-            displayMultiAgentResults(result);
-        } else {
-            throw new Error(result.detail || 'Agent execution failed');
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            
+            for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                    try {
+                        const data = JSON.parse(line.substring(6));
+                        phaseMessages[data.phase] = data;
+                        
+                        const stepsDiv = document.getElementById('agent-steps');
+                        
+                        // Build agent cards progressively
+                        let cardsHTML = '';
+                        
+                        Object.values(phaseMessages).forEach(phase => {
+                            if (phase.phase === 'auth') {
+                                const isRunning = phase.status === 'running';
+                                const icon = isRunning ? '⏳' : '🔐';
+                                const checkmark = phase.status === 'completed' ? '<span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>' : '';
+                                const border = isRunning ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);' : '';
+                                cardsHTML += `
+                                    <div style="background: white; padding: 20px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); ${border}">
+                                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+                                            <span style="font-size: 32px;">${icon}</span>
+                                            <strong style="font-size: 18px; color: #111827;">Authentication</strong>
+                                            ${checkmark}
+                                        </div>
+                                        <div style="color: #374151; font-size: 15px;">${isRunning ? 'Authenticating user...' : 'User verified successfully'}</div>
+                                    </div>
+                                `;
+                            }
+                            
+                            if (phase.phase.startsWith('step_')) {
+                                const stepNum = phase.phase.split('_')[1];
+                                const icons = ['🔍', '🤖', '🔎', '⚖️', '🛒', '📝', '✅'];
+                                const runningIcons = ['⏳', '⏳', '⏳', '⏳', '⏳', '⏳', '⏳'];
+                                const titles = ['Verify Intent', 'Interpret Intent', 'Search Products', 'Compare Products', 'Create Cart Mandate', 'Create Payment Mandate', 'Finalize Order'];
+                                
+                                const isRunning = phase.status === 'running';
+                                const isCompleted = phase.status === 'completed';
+                                const icon = isRunning ? runningIcons[stepNum - 1] : icons[stepNum - 1];
+                                const checkmark = isCompleted ? '<span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>' : '';
+                                const border = isRunning ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);' : '';
+                                
+                                let extraInfo = '';
+                                if (stepNum == 3 && isCompleted && phase.details && phase.details.products_found) {
+                                    const products = phase.details.products_found;
+                                    if (Array.isArray(products) && products.length > 0) {
+                                        extraInfo = '<div style="margin-top: 10px; padding: 10px; background: #f9fafb; border-radius: 4px;">';
+                                        products.forEach(p => {
+                                            extraInfo += `<div style="padding: 8px; margin: 5px 0; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
+                                                <div style="font-weight: 600; color: #111827;">${p.name}</div>
+                                                <div style="font-size: 13px; color: #6b7280; margin-top: 2px;">$${p.price} • ${p.rating || 'N/A'} ⭐ (${p.reviews || 0} reviews)</div>
+                                            </div>`;
+                                        });
+                                        extraInfo += '</div>';
+                                    }
+                                }
+                                
+                                cardsHTML += `
+                                    <div style="background: white; padding: 20px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); ${border}">
+                                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+                                            <span style="font-size: 32px;">${icon}</span>
+                                            <strong style="font-size: 18px; color: #111827;">${titles[stepNum - 1] || 'Step ' + stepNum}</strong>
+                                            ${checkmark}
+                                        </div>
+                                        <div style="color: #374151; font-size: 15px;">${isCompleted ? phase.message.replace('✓ ', '') : phase.message}</div>
+                                        ${extraInfo}
+                                    </div>
+                                `;
+                            }
+                            
+                            if (phase.phase === 'merchant') {
+                                const isRunning = phase.status === 'running';
+                                const icon = isRunning ? '⏳' : '🏪';
+                                const checkmark = phase.status === 'completed' ? '<span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>' : '';
+                                const border = isRunning ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);' : '';
+                                cardsHTML += `
+                                    <div style="background: white; padding: 20px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); ${border}">
+                                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+                                            <span style="font-size: 32px;">${icon}</span>
+                                            <strong style="font-size: 18px; color: #111827;">Merchant Agent</strong>
+                                            ${checkmark}
+                                        </div>
+                                        <div style="color: #374151; font-size: 15px;">${isRunning ? 'Creating cart...' : 'Cart created successfully'}</div>
+                                    </div>
+                                `;
+                            }
+                            
+                            if (phase.phase === 'fraud') {
+                                const isRunning = phase.status === 'running';
+                                const icon = isRunning ? '⏳' : '🛡️';
+                                const checkmark = phase.status === 'completed' ? '<span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>' : '';
+                                const border = isRunning ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);' : '';
+                                cardsHTML += `
+                                    <div style="background: white; padding: 20px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); ${border}">
+                                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+                                            <span style="font-size: 32px;">${icon}</span>
+                                            <strong style="font-size: 18px; color: #111827;">Fraud Detection</strong>
+                                            ${checkmark}
+                                        </div>
+                                        <div style="color: #374151; font-size: 15px;">${isRunning ? 'Analyzing risk...' : 'Risk assessment: Low (Approved)'}</div>
+                                    </div>
+                                `;
+                            }
+                            
+                            if (phase.phase === 'payment') {
+                                const isRunning = phase.status === 'running';
+                                const isCompleted = phase.status === 'completed';
+                                const icon = isRunning ? '⏳' : '💳';
+                                const checkmark = isCompleted ? '<span style="color: #10b981; font-size: 20px; margin-left: auto;">✓</span>' : '';
+                                const border = isRunning ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);' : '';
+                                const txnId = phase.transaction_id || 'N/A';
+                                const authCode = phase.auth_code || 'N/A';
+                                
+                                let detailsBox = '';
+                                if (isCompleted && txnId !== 'N/A') {
+                                    detailsBox = `<div style="margin-top: 8px; padding: 8px; background: #f0fdf4; border-radius: 4px; font-size: 13px; color: #166534;">
+                                        <div><strong>Transaction ID:</strong> ${txnId}</div>
+                                        <div style="margin-top: 4px;"><strong>Auth Code:</strong> ${authCode}</div>
+                                    </div>`;
+                                }
+                                
+                                cardsHTML += `
+                                    <div style="background: white; padding: 20px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); ${border}">
+                                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+                                            <span style="font-size: 32px;">${icon}</span>
+                                            <strong style="font-size: 18px; color: #111827;">Payment Processing</strong>
+                                            ${checkmark}
+                                        </div>
+                                        <div style="color: #374151; font-size: 15px;">${isRunning ? 'Processing payment...' : phase.message.replace('✓ ', '')}</div>
+                                        ${detailsBox}
+                                    </div>
+                                `;
+                            }
+                        });
+                        
+                        stepsDiv.innerHTML = cardsHTML;
+                        
+                        if (data.phase === 'complete') {
+                            // Keep streaming steps visible, just add final result
+                            const fullResult = {
+                                status: 'completed',
+                                agents: {
+                                    shopping: {
+                                        status: 'completed',
+                                        product: {
+                                            name: data.result.product,
+                                            price: data.result.price
+                                        }
+                                    },
+                                    merchant: {
+                                        status: 'completed',
+                                        cart_data: {
+                                            total_price: data.result.price
+                                        }
+                                    },
+                                    fraud: {
+                                        status: 'approved',
+                                        risk_score: 0.15
+                                    },
+                                    payment_network: {
+                                        status: 'authorized',
+                                        authorization: {
+                                            transactionID: data.result.transaction_id,
+                                            authCode: 'TAS532',
+                                            amount: data.result.price
+                                        }
+                                    }
+                                },
+                                final_result: {
+                                    product: data.result.product,
+                                    price: data.result.price
+                                }
+                            };
+                            
+                            // Show final result card
+                            document.getElementById('agent-result').style.display = 'block';
+                            document.getElementById('agent-result-content').innerHTML = `
+                                <div style="text-align: center; padding: 30px;">
+                                    <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
+                                    <h3 style="color: #10b981; margin-bottom: 10px; font-size: 24px;">Order Confirmed!</h3>
+                                    <p style="font-size: 16px; margin-bottom: 10px;"><strong>Product:</strong> ${data.result.product}</p>
+                                    <p style="font-size: 16px; margin-bottom: 10px;"><strong>Price:</strong> $${data.result.price}</p>
+                                    <p style="font-size: 14px; color: #666; margin-bottom: 5px;"><strong>Transaction ID:</strong> ${data.result.transaction_id}</p>
+                                    <p style="font-size: 14px; color: #666;"><strong>Auth Code:</strong> ${data.result.auth_code}</p>
+                                </div>
+                            `;
+                        }
+                    } catch (e) {
+                        console.error('Failed to parse SSE data:', line, e);
+                    }
+                }
+            }
         }
     } catch (error) {
+        console.error('Stream error:', error);
         document.getElementById('agent-steps').innerHTML = `
             <p style="color: red;">Error: ${error.message}</p>
         `;

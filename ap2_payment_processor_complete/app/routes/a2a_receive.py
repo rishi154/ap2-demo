@@ -54,9 +54,10 @@ async def shopping_agent_receive(message: A2AMessageReceive):
 @router.post("/agents/merchant/receive")
 async def merchant_agent_receive(message: A2AMessageReceive):
     """Merchant agent receives A2A messages"""
-    logger.info(f"[MERCHANT AGENT] Received A2A message: {message.message_type}")
+    msg_type = message.get_message_type()
+    logger.info(f"[MERCHANT AGENT] Received A2A message: {msg_type}")
     
-    if message.message_type == "create_cart":
+    if msg_type == "create_cart":
         from app.a2a_client import A2AClient
         from app.agent.agent_key_loader import load_agent_keys
         from app.didcomm_messaging import MessageTypes
@@ -70,6 +71,7 @@ async def merchant_agent_receive(message: A2AMessageReceive):
         }
         
         # Forward to fraud agent via A2A
+        fraud_result = {}
         try:
             from app.didcomm_messaging import DIDCommMessage
             
@@ -88,8 +90,8 @@ async def merchant_agent_receive(message: A2AMessageReceive):
                 )
                 signed_message = didcomm_msg.sign(merchant_keys["private_key"])
                 
-                # Send pre-signed message
-                await A2AClient.send_message(signed_message)
+                # Send pre-signed message and get fraud result
+                fraud_result = await A2AClient.send_message(signed_message)
                 
                 logger.info("[MERCHANT AGENT] ✓ Forwarded to fraud agent via A2A")
         except Exception as e:
@@ -98,7 +100,8 @@ async def merchant_agent_receive(message: A2AMessageReceive):
         return {
             "status": "cart_created",
             "agent": "merchant",
-            "cart_data": cart_data
+            "cart_data": cart_data,
+            "fraud_result": fraud_result
         }
     
     return {"status": "received", "agent": "merchant"}
@@ -106,9 +109,10 @@ async def merchant_agent_receive(message: A2AMessageReceive):
 @router.post("/agents/fraud/receive")
 async def fraud_agent_receive(message: A2AMessageReceive):
     """Fraud agent receives A2A messages"""
-    logger.info(f"[FRAUD AGENT] Received A2A message: {message.message_type}")
+    msg_type = message.get_message_type()
+    logger.info(f"[FRAUD AGENT] Received A2A message: {msg_type}")
     
-    if message.message_type == "check_fraud":
+    if msg_type == "check_fraud":
         from app.a2a_client import A2AClient
         from app.agent.agent_key_loader import load_agent_keys
         
@@ -122,6 +126,7 @@ async def fraud_agent_receive(message: A2AMessageReceive):
         }
         
         # Forward to payment agent via A2A
+        payment_result = {}
         try:
             from app.didcomm_messaging import DIDCommMessage
             
@@ -140,8 +145,8 @@ async def fraud_agent_receive(message: A2AMessageReceive):
                 )
                 signed_message = didcomm_msg.sign(fraud_keys["private_key"])
                 
-                # Send pre-signed message
-                await A2AClient.send_message(signed_message)
+                # Send pre-signed message and get payment result
+                payment_result = await A2AClient.send_message(signed_message)
                 
                 logger.info("[FRAUD AGENT] ✓ Forwarded to payment agent via A2A")
         except Exception as e:
@@ -150,7 +155,8 @@ async def fraud_agent_receive(message: A2AMessageReceive):
         return {
             "status": "fraud_checked",
             "agent": "fraud",
-            "fraud_result": fraud_result
+            "fraud_result": fraud_result,
+            "payment_result": payment_result
         }
     
     return {"status": "received", "agent": "fraud"}
@@ -158,9 +164,10 @@ async def fraud_agent_receive(message: A2AMessageReceive):
 @router.post("/agents/payment/receive")
 async def payment_agent_receive(message: A2AMessageReceive):
     """Payment network agent receives A2A messages"""
-    logger.info(f"[PAYMENT AGENT] Received A2A message: {message.message_type}")
+    msg_type = message.get_message_type()
+    logger.info(f"[PAYMENT AGENT] Received A2A message: {msg_type}")
     
-    if message.message_type == "authorize_payment":
+    if msg_type == "authorize_payment":
         import time
         import random
         
