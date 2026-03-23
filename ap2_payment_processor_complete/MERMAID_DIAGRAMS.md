@@ -5,17 +5,18 @@
 ```mermaid
 sequenceDiagram
     participant User
-    participant API as Payment Processor API
+    participant IDS as Identity Service<br/>(Demo: co-located with API)<br/>(Production: User's own wallet)
     participant DB as Database
     participant Keys as test_keys.json
     
-    User->>API: POST /api/v1/users/generate-keys
-    Note over API: Generate cryptographic key pair
-    Note over API: Create digital identity (DID)<br/>from public key
-    Note over API: Create W3C DID Document
-    API->>DB: Store User (DID, public_key, did_document)
-    API->>Keys: Save private key to test_keys.json<br/>⚠️ Demo only! Production: user's wallet
-    API->>User: Return DID, keys, did_document<br/>❌ NO VC created (changed!)<br/>✅ User must visit Agent Marketplace
+    User->>IDS: POST /api/v1/users/generate-keys
+    Note over IDS: Generate cryptographic key pair
+    Note over IDS: Create digital identity (DID)<br/>from public key
+    Note over IDS: Create W3C DID Document
+    Note over IDS: ⚠️ Demo only!<br/>Production: User's wallet generates keys & DID
+    IDS->>DB: Store User (DID, public_key, did_document)
+    IDS->>Keys: Save private key to test_keys.json<br/>⚠️ Demo only! Production: user's wallet
+    IDS->>User: Return DID, keys, did_document<br/>❌ NO VC created (changed!)<br/>✅ User must visit Agent Marketplace
     
     Note over User: Next: Visit Agent Marketplace<br/>to authorize agents
 ```
@@ -26,31 +27,31 @@ sequenceDiagram
 sequenceDiagram
     participant User
     participant Frontend as Agent Marketplace UI
-    participant API as Payment Processor API
+    participant CS as Credential Service<br/>(VC Issuance & Management)
     participant DB as Database
     participant Keys as test_keys.json
     
     User->>Frontend: Visit /agent_marketplace.html
     Frontend->>Frontend: Load user from localStorage<br/>(DID + private key)
-    Frontend->>API: GET /api/v1/agents/marketplace
-    API->>DB: Query available agents
-    DB->>API: Return agents list
-    API->>Frontend: Display agents with capabilities
+    Frontend->>CS: GET /api/v1/agents/marketplace
+    CS->>DB: Query available agents
+    DB->>CS: Return agents list
+    CS->>Frontend: Display agents with capabilities
     
     User->>Frontend: Select agent + Set limits<br/>Max: $1500, Valid: 1yr, Merchants: [...]
     Frontend->>Frontend: Sign authorization with user's private key<br/>(ECDSA P-256)
-    Frontend->>API: POST /api/v1/agents/authorize-agent<br/>{user_did, agent_did, max_amount, valid_until, signature}
+    Frontend->>CS: POST /api/v1/agents/authorize-agent<br/>{user_did, agent_did, max_amount, valid_until, signature}
     
-    API->>DB: Check existing authorization
+    CS->>DB: Check existing authorization
     alt Existing VC found
-        API->>DB: Revoke old VC (set revoked=true)
-        Note over API: Auto-revoke old authorization
+        CS->>DB: Revoke old VC (set revoked=true)
+        Note over CS: Auto-revoke old authorization
     end
     
-    API->>Keys: Load user's private key<br/>⚠️ Demo only! Production: wallet signs
-    Note over API: Create PaymentAuthorizationCredential<br/>Issuer: User DID<br/>Subject: Agent DID<br/>Scope: User-defined limits<br/>Signature: User's private key
-    API->>DB: Store VC (issuer=user, subject=agent)
-    API->>Frontend: Return authorization success
+    CS->>Keys: Load user's private key<br/>⚠️ Demo only! Production: wallet signs
+    Note over CS: Create PaymentAuthorizationCredential<br/>Issuer: User DID<br/>Subject: Agent DID<br/>Scope: User-defined limits<br/>Signature: User's private key
+    CS->>DB: Store VC (issuer=user, subject=agent)
+    CS->>Frontend: Return authorization success
     Frontend->>User: ✅ Agent authorized!<br/>Ready to shop
     
     Note over User: Now ready for shopping transactions
@@ -61,18 +62,21 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Merchant
-    participant API as Payment Processor API
+    participant IDS as Identity Service<br/>(Key & DID Generation)
+    participant CS as Credential Service<br/>(VC Issuance)
     participant TR as Trust Registry
     participant DB as Database
     
-    Merchant->>API: POST /api/v1/merchants/generate-keys
-    Note over API: Generate keys, DID, DID document
-    API->>DB: Store Merchant
-    API->>TR: Get Business Registry Authority keys
-    TR->>API: Return mock authority (did:key:z6MkBusinessRegistry)
-    Note over API: Issue MerchantCredential<br/>Authority signs with their key<br/>Claims: businessName, registrationNumber, MCC
-    API->>DB: Store MerchantCredential (valid 2 years)
-    API->>Merchant: Return DID, keys, MerchantCredential
+    Merchant->>IDS: POST /api/v1/merchants/generate-keys
+    Note over IDS: Generate keys, DID, DID document
+    Note over IDS: ⚠️ Demo only!<br/>Production: Merchant generates own keys
+    IDS->>DB: Store Merchant (DID, public_key, did_document)
+    IDS->>CS: Register merchant DID
+    CS->>TR: Get Business Registry Authority keys
+    TR->>CS: Return mock authority (did:key:z6MkBusinessRegistry)
+    Note over CS: Issue MerchantCredential<br/>Authority signs with their key<br/>Claims: businessName, registrationNumber, MCC
+    CS->>DB: Store MerchantCredential (valid 2 years)
+    CS->>Merchant: Return DID, keys, MerchantCredential
 ```
 
 ## Diagram 3: Agent Registration Flow
@@ -80,18 +84,20 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant Admin
-    participant API as Payment Processor API
+    participant IDS as Identity Service<br/>(Key & DID Generation)
+    participant CS as Credential Service<br/>(VC Issuance)
     participant TR as Trust Registry
     participant DB as Database
     
-    Admin->>API: POST /api/v1/agents/generate-keys<br/>(agent_type: shopping)
-    Note over API: Generate keys and digital identity<br/>Encrypt private key for secure storage
-    API->>DB: Store Agent with encrypted key<br/>✓ Allows agent to operate autonomously
-    API->>TR: Get Agent Certification Authority keys
-    TR->>API: Return mock authority (did:key:z6MkAgentCertAuthority)
-    Note over API: Issue AgentCapabilityCredential<br/>Capabilities: [product_search, cart_management]<br/>Authority signs with their key
-    API->>DB: Store AgentCapabilityCredential (valid 1 year)
-    API->>Admin: Return DID, keys, AgentCapabilityCredential
+    Admin->>IDS: POST /api/v1/agents/generate-keys<br/>(agent_type: shopping)
+    Note over IDS: Generate keys and digital identity<br/>Encrypt private key for secure storage
+    IDS->>DB: Store Agent with encrypted key<br/>✓ Allows agent to operate autonomously
+    IDS->>CS: Register agent DID
+    CS->>TR: Get Agent Certification Authority keys
+    TR->>CS: Return mock authority (did:key:z6MkAgentCertAuthority)
+    Note over CS: Issue AgentCapabilityCredential<br/>Capabilities: [product_search, cart_management]<br/>Authority signs with their key
+    CS->>DB: Store AgentCapabilityCredential (valid 1 year)
+    CS->>Admin: Return DID, keys, AgentCapabilityCredential
 ```
 
 ## Diagram 4: Complete Multi-Agent A2A Flow
@@ -608,8 +614,10 @@ sequenceDiagram
     Note over User,DB: USER REGISTRATION
     User->>Frontend: Enter user_id
     Frontend->>Backend: POST /api/v1/users/generate-keys?user_id=alice
+    Note over Backend: Identity Service (co-located in demo)
     Backend->>Backend: Generate ECDSA P-256 key pair
     Backend->>Backend: Create DID from public key<br/>did:key:z6Mk...
+    Note over Backend: ⚠️ Demo only!<br/>Production: User's wallet generates keys & DID
     Backend->>DB: Store User (DID, public_key, did_document)
     Backend-->>Frontend: {did, private_key, public_key, did_document}
     Frontend->>LocalStorage: Store private_key keyed by DID
