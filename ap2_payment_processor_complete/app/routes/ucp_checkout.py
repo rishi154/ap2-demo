@@ -8,6 +8,12 @@ from datetime import datetime, timezone
 from app.fraud_detection import FraudDetectionEngine
 from app.network_router import NetworkRouter
 from app.mandate_validator import MandateValidator
+from app.ap2_extension import (
+    AP2_EXTENSION_KEY,
+    validate_ap2_chain,
+    build_ap2_mandate_for_fraud,
+    build_extension_summary,
+)
 
 router = APIRouter()
 fraud_engine = FraudDetectionEngine(threshold=0.7)
@@ -214,19 +220,27 @@ async def complete_checkout(
     if req.extensions:
         session["extensions"].update(req.extensions)
 
-    # Build mandate — use AP2 extension if present, fall back to payment field
-    ap2_ext = session["extensions"].get("dev.ucp.shopping.ap2_mandate", {})
-    mandate = {
-        "id": ap2_ext.get("cart_mandate_id") or session_id,
-        "cart_mandate_id": ap2_ext.get("cart_mandate_id") or session_id,
-        "modality": ap2_ext.get("modality") or req.payment.modality,
-        "amount": session["totals"]["total"],
-        "credential_ref": ap2_ext.get("credential_ref") or req.payment.credential_ref or "visa_token_default",
-    }
+    # Build mandate — full AP2 chain validation if extension present,
+    # otherwise fall back to basic payment mandate validation
+    ap2_ext = session["extensions"].get(AP2_EXTENSION_KEY)
 
-    is_valid, errors = mandate_validator.validate_payment_mandate(mandate)
-    if not is_valid:
-        raise HTTPException(status_code=422, detail={"mandate_errors": errors})
+    if ap2_ext:
+        chain_valid, chain_errors = validate_ap2_chain(ap2_ext)
+        if not chain_valid:
+            raise HTTPException(status_code=422, detail={"ap2_chain_errors": chain_errors})
+        mandate = build_ap2_mandate_for_fraud(ap2_ext, session["totals"]["total"])
+    else:
+        mandate = {
+            "id": session_id,
+            "cart_mandate_id": session_id,
+            "modality": req.payment.modality,
+            "amount": session["totals"]["total"],
+            "credential_ref": req.payment.credential_ref or "visa_token_default",
+        }
+        is_valid, errors = mandate_validator.validate_payment_mandate(mandate)
+        if not is_valid:
+            raise HTTPException(status_code=422, detail={"mandate_errors": errors})
+        mandate["is_valid"] = True
 
     mandate["is_valid"] = True
 
@@ -268,6 +282,8 @@ async def complete_checkout(
         "fraud_score": round(fraud_score, 3),
         "amount_charged": session["totals"]["total"],
         "currency": "USD",
+        "payment_handler": "ap2" if ap2_ext else req.payment.handler,
+        "ap2_extension": build_extension_summary(ap2_ext) if ap2_ext else None,
         "completed_at": _now(),
     }
 
@@ -293,3 +309,49 @@ async def cancel_checkout(session_id: str):
     session["updated_at"] = _now()
 
     return _session_response(session)
+
+
+class AP2MandateAttachment(BaseModel):
+    intent_mandate_id: Optional[str] = None
+    cart_mandate_id: str
+    modality: str = "human_present"
+    credential_ref: str = "visa_token_default"
+
+
+@router.put("/checkout-sessions/{session_id}/ap2-mandate")
+async def attach_ap2_mandate(session_id: str, req: AP2MandateAttachment):
+    """Attach and validate AP2 mandate chain to a checkout session.
+
+    Validates the full Intent → Cart → Payment chain against the database
+    and stores it as the dev.ucp.shopping.ap2_mandate extension block.
+    """
+    if session_id not in checkout_sessions:
+        raise HTTPException(status_code=404, detail="Checkout session not found")
+
+    session = checkout_sessions[session_id]
+
+    if session["status"] in ("completed", "canceled"):
+        raise HTTPException(status_code=409, detail=f"Cannot modify a {session['status']} session")
+
+    extension = {
+        "intent_mandate_id": req.intent_mandate_id,
+        "cart_mandate_id": req.cart_mandate_id,
+        "modality": req.modality,
+        "credential_ref": req.credential_ref,
+    }
+
+    is_valid, errors = validate_ap2_chain(extension)
+    if not is_valid:
+        raise HTTPException(status_code=422, detail={"ap2_chain_errors": errors})
+
+    session["extensions"][AP2_EXTENSION_KEY] = {
+        **extension,
+        "chain_validated_at": _now(),
+    }
+    session["status"] = "ready_for_complete" if _is_ready_to_complete(session) else "incomplete"
+    session["updated_at"] = _now()
+
+    return {
+        **_session_response(session),
+        "ap2_extension_summary": build_extension_summary(extension),
+    }
