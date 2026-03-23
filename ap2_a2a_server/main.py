@@ -5,11 +5,12 @@ Agents can register dynamically and communicate via A2A messages
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Dict, Optional, List
+from typing import Dict, Optional, List, Any
 import uvicorn
 import logging
 import httpx
 from datetime import datetime, timezone
+from ucp_handler import is_ucp_message, route_ucp_message, UCP_MESSAGE_TYPES
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -252,6 +253,94 @@ async def health_check():
         "total_agents": len(agent_registry),
         "messages_routed": len(message_log)
     }
+
+
+# --------------------------------------------------------------------------- #
+# UCP A2A Binding                                                              #
+# --------------------------------------------------------------------------- #
+
+class UCPMessage(BaseModel):
+    """UCP-typed A2A message"""
+    id: str
+    type: str
+    from_did: str
+    body: Dict[str, Any] = {}
+    created_time: Optional[str] = None
+
+
+@app.post("/ucp/messages/send")
+async def send_ucp_message(message: UCPMessage):
+    """Route a UCP-typed message to the payment processor.
+
+    Unlike DIDComm routing (which forwards to a registered agent endpoint),
+    UCP messages are handled directly by this server's UCP gateway,
+    which maps message types to payment processor REST calls.
+    """
+    if not is_ucp_message(message.type):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown UCP message type '{message.type}'. "
+                   f"Supported: {sorted(UCP_MESSAGE_TYPES)}"
+        )
+
+    msg_dict = {
+        "id": message.id,
+        "type": message.type,
+        "from": message.from_did,
+        "body": message.body,
+        "created_time": message.created_time or datetime.now(timezone.utc).isoformat(),
+    }
+
+    success, result = await route_ucp_message(msg_dict)
+
+    # Log to message log
+    message_log.append({
+        "from": message.from_did,
+        "to": "ucp://processor",
+        "type": message.type,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "success": success,
+    })
+
+    if not success:
+        raise HTTPException(status_code=502, detail=result)
+
+    return {
+        "status": "routed",
+        "message_id": message.id,
+        "type": message.type,
+        "result": result,
+    }
+
+
+@app.get("/ucp/message-types")
+async def list_ucp_message_types():
+    """List all supported UCP message types"""
+    return {"ucp_message_types": sorted(UCP_MESSAGE_TYPES)}
+
+
+@app.on_event("startup")
+async def auto_register_processor():
+    """Auto-register the payment processor as a UCP-capable agent on startup"""
+    processor_agent = {
+        "agent_id": "ucp_payment_processor",
+        "agent_type": "payment_network",
+        "endpoint": "http://localhost:8000/api/v1/ucp",
+        "did": "did:key:z6MkUCPProcessor",
+        "public_key": "processor_public_key_placeholder",
+        "capabilities": ["payment_authorization", "fraud_detection", "network_routing"],
+        "ucp_capabilities": [
+            "dev.ucp.checkout",
+            "dev.ucp.identity_linking",
+            "dev.ucp.shopping.ap2_mandate"
+        ],
+        "ucp_profile_url": "http://localhost:8000/.well-known/ucp",
+        "registered_at": datetime.now(timezone.utc).isoformat(),
+        "status": "active",
+    }
+    agent_registry["ucp_payment_processor"] = processor_agent
+    logger.info("✓ Payment processor auto-registered as UCP agent")
+
 
 if __name__ == "__main__":
     logger.info("🚀 Starting AP2 A2A Server...")
