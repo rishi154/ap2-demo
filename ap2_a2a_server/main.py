@@ -39,6 +39,8 @@ class AgentRegistration(BaseModel):
     did: str
     public_key: str
     capabilities: Optional[List[str]] = []
+    ucp_capabilities: Optional[List[str]] = []
+    ucp_profile_url: Optional[str] = None
 
 class A2AMessage(BaseModel):
     # DIDComm message format
@@ -76,6 +78,8 @@ async def register_agent(registration: AgentRegistration):
         "did": registration.did,
         "public_key": registration.public_key,
         "capabilities": registration.capabilities,
+        "ucp_capabilities": registration.ucp_capabilities,
+        "ucp_profile_url": registration.ucp_profile_url,
         "registered_at": datetime.now(timezone.utc).isoformat(),
         "status": "active"
     }
@@ -217,17 +221,24 @@ async def get_message_log():
     }
 
 @app.post("/agents/discover")
-async def discover_agents(agent_type: Optional[str] = None, capability: Optional[str] = None):
-    """Discover agents by type or capability"""
-    
+async def discover_agents(
+    agent_type: Optional[str] = None,
+    capability: Optional[str] = None,
+    ucp_capability: Optional[str] = None
+):
+    """Discover agents by type, capability, or UCP capability"""
+
     results = list(agent_registry.values())
-    
+
     if agent_type:
         results = [a for a in results if a["agent_type"] == agent_type]
-    
+
     if capability:
         results = [a for a in results if capability in a.get("capabilities", [])]
-    
+
+    if ucp_capability:
+        results = [a for a in results if ucp_capability in a.get("ucp_capabilities", [])]
+
     return {
         "agents": results,
         "count": len(results)

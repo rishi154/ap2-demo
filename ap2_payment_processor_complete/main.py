@@ -8,11 +8,11 @@ import os
 
 from app.config import settings
 from app.routes import (
-    transactions, users, 
-    merchants, agents, mandates, 
+    transactions, users,
+    merchants, agents, mandates,
     credentials, a2a_agents, multi_agent_a2a, multi_agent_stream,
     did_resolver, verifiable_credentials, audit, vc_delegation,
-    entity_credentials, agent_marketplace
+    entity_credentials, agent_marketplace, ucp_profile
 )
 from app.startup import initialize_database, initialize_agents, register_with_a2a
 
@@ -70,6 +70,8 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("Shutting down AP2 Payment Processor Backend")
+
+app.include_router(ucp_profile.router, tags=["ucp-discovery"])
 
 @app.get("/health")
 async def health_check():
