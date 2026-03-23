@@ -2,14 +2,16 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.fraud_detection import FraudDetectionEngine
 from app.network_router import NetworkRouter
+from app.mandate_validator import MandateValidator
 
 router = APIRouter()
 fraud_engine = FraudDetectionEngine(threshold=0.7)
 network_router = NetworkRouter()
+mandate_validator = MandateValidator()
 
 # In-memory transaction store
 transaction_store = {}
@@ -20,6 +22,8 @@ class TransactionRequest(BaseModel):
     user_id: str
     amount: float
     currency: str = "USD"
+    modality: str = "human_present"
+    credential_ref: str = "visa_token_default"
 
 @router.post("/authorize")
 async def authorize_transaction(req: TransactionRequest):
@@ -27,9 +31,17 @@ async def authorize_transaction(req: TransactionRequest):
 
     mandate = {
         "id": req.payment_mandate_id,
-        "modality": "human_present",
-        "is_valid": True
+        "cart_mandate_id": req.payment_mandate_id,
+        "modality": req.modality,
+        "amount": req.amount,
+        "credential_ref": req.credential_ref,
     }
+
+    is_valid, errors = mandate_validator.validate_payment_mandate(mandate)
+    if not is_valid:
+        raise HTTPException(status_code=422, detail={"errors": errors})
+
+    mandate["is_valid"] = True
 
     transaction = {
         "id": str(uuid.uuid4()),
@@ -48,7 +60,7 @@ async def authorize_transaction(req: TransactionRequest):
             "status": "declined",
             "reason": fraud_reason,
             "fraud_score": fraud_score,
-            "created_at": datetime.utcnow().isoformat()
+            "created_at": datetime.now(timezone.utc).isoformat()
         }
         transaction_store[transaction["id"]] = tx_record
         return tx_record
@@ -62,7 +74,7 @@ async def authorize_transaction(req: TransactionRequest):
         "currency": req.currency,
         "fraud_score": fraud_score,
         "network": network_response.get("network"),
-        "created_at": datetime.utcnow().isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat()
     }
     transaction_store[transaction["id"]] = tx_record
 
@@ -76,13 +88,13 @@ async def get_transaction(transaction_id: str):
 
     return transaction_store[transaction_id]
 
-@router.post("/settle")
+@router.post("/{transaction_id}/settle")
 async def settle_transaction(transaction_id: str):
     """Mark transaction as settled"""
     if transaction_id not in transaction_store:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     transaction_store[transaction_id]["status"] = "settled"
-    transaction_store[transaction_id]["settled_at"] = datetime.utcnow().isoformat()
+    transaction_store[transaction_id]["settled_at"] = datetime.now(timezone.utc).isoformat()
 
     return transaction_store[transaction_id]

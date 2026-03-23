@@ -2,7 +2,7 @@
 from typing import Dict, Tuple
 from enum import Enum
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 class PaymentNetwork(str, Enum):
     VISA = "visa"
@@ -37,7 +37,7 @@ class NetworkRouter:
             "processing_code": "000000",
             "amount": f"{int(transaction['amount'] * 100):012d}",
             "merchant_id": transaction.get("merchant_id"),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "mandate_metadata": {
                 "mandate_id": mandate.get("id"),
                 "modality": mandate.get("modality"),

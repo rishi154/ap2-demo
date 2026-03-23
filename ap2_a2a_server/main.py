@@ -9,7 +9,7 @@ from typing import Dict, Optional, List
 import uvicorn
 import logging
 import httpx
-from datetime import datetime
+from datetime import datetime, timezone
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ async def register_agent(registration: AgentRegistration):
         "did": registration.did,
         "public_key": registration.public_key,
         "capabilities": registration.capabilities,
-        "registered_at": datetime.utcnow().isoformat(),
+        "registered_at": datetime.now(timezone.utc).isoformat(),
         "status": "active"
     }
     
@@ -181,7 +181,7 @@ async def send_message(message: dict):
         "from": from_did,
         "to": to_did,
         "type": message_type,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "verified": True
     })
     
