@@ -146,7 +146,7 @@ async function runUCPCheckout() {
         contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
             <div style="font-size:64px;margin-bottom:20px;">&#9989;</div>
             <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
-            <p style="color:#6b7280;font-size:13px;margin-bottom:20px;">Transport: UCP REST — dev.ucp.checkout</p>
+            <div style="display:inline-block;background:#dbeafe;color:#1d4ed8;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:16px;">UCP REST &nbsp;·&nbsp; dev.ucp.checkout</div>
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
@@ -270,7 +270,7 @@ async function runUCPA2A() {
         contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
             <div style="font-size:64px;margin-bottom:20px;">&#9989;</div>
             <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
-            <p style="color:#6b7280;font-size:13px;margin-bottom:20px;">Transport: UCP A2A — dev.ucp.checkout</p>
+            <div style="display:inline-block;background:#ede9fe;color:#6d28d9;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:16px;">UCP A2A &nbsp;·&nbsp; dev.ucp.checkout</div>
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
