@@ -1,9 +1,297 @@
 // Configuration
 const API_URL = 'http://localhost:8000/api/v1';
+const UCP_URL = 'http://localhost:8000/api/v1/ucp';
+const A2A_URL = 'http://localhost:9000';
 
 // Global state
 let transactionHistory = [];
 let userKeys = {}; // Store user keys in memory
+
+// Escape HTML to prevent XSS when inserting API data into the DOM
+function escHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// UCP-compliant fetch — adds required UCP headers to every request
+async function ucpFetch(url, options = {}) {
+    const headers = {
+        'Content-Type': 'application/json',
+        'UCP-Agent': 'profile=http://localhost:3000',
+        'Idempotency-Key': crypto.randomUUID(),
+        'Request-Id': crypto.randomUUID(),
+        ...(options.headers || {})
+    };
+    return fetch(url, { ...options, headers });
+}
+
+// Route "Shop Now" to the correct transport
+async function shopNow() {
+    const transport = document.getElementById('transport-selector')?.value || 'streaming';
+    if (transport === 'ucp-rest') {
+        await runUCPCheckout();
+    } else if (transport === 'ucp-a2a') {
+        await runUCPA2A();
+    } else {
+        await runAIAgent(); // default: streaming multi-agent
+    }
+}
+
+// UCP REST checkout flow
+async function runUCPCheckout() {
+    const userId = document.getElementById('agent-user-selector').value;
+    const intent = document.getElementById('agent-intent').value;
+    const budget = parseFloat(document.getElementById('agent-budget').value);
+
+    if (!userId) { alert('Please register a user first in the Registration tab'); return; }
+    if (!intent)  { alert('Please enter shopping intent'); return; }
+
+    const userData = userKeys[userId];
+    if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const progressDiv = document.getElementById('agent-progress');
+    const stepsDiv    = document.getElementById('agent-steps');
+    const resultDiv   = document.getElementById('agent-result');
+    const contentDiv  = document.getElementById('agent-result-content');
+
+    progressDiv.style.display = 'block';
+    resultDiv.style.display = 'none';
+
+    function setStep(html) { stepsDiv.innerHTML = html; }
+
+    function stepCard(icon, title, detail, status = 'running') {
+        const border = status === 'running'
+            ? 'border: 2px solid #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.1);'
+            : 'border-left: 4px solid #10b981;';
+        const check = status === 'done'
+            ? '<span style="color:#10b981;font-size:20px;margin-left:auto;">&#10003;</span>' : '';
+        return `<div style="background:white;padding:20px;margin-bottom:15px;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.1);${border}">
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+                <span style="font-size:32px;">${icon}</span>
+                <strong style="font-size:17px;color:#111827;">${escHtml(title)}</strong>${check}
+            </div>
+            <div style="color:#374151;font-size:14px;">${escHtml(detail)}</div>
+        </div>`;
+    }
+
+    try {
+        // Step 1: Create UCP checkout session
+        setStep(stepCard('⏳', 'UCP Checkout Session', 'Creating session via REST transport...'));
+
+        const lineItems = [{
+            id: 'item_' + Date.now(),
+            name: intent,
+            quantity: 1,
+            unit_price: budget
+        }];
+
+        const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
+            method: 'POST',
+            body: JSON.stringify({
+                line_items: lineItems,
+                buyer: { user_id: userId, user_did: userData.did },
+                payment: { handler: 'ap2', modality: 'human_not_present' }
+            })
+        });
+
+        if (!createResp.ok) throw new Error('Failed to create checkout session');
+        const session = await createResp.json();
+
+        setStep(
+            stepCard('🧾', 'UCP Checkout Session', `Session ${escHtml(session.id)} — ${escHtml(session.status)}`, 'done') +
+            stepCard('⏳', 'Fraud & Payment Check', 'Completing session — running fraud score and network routing...')
+        );
+
+        // Step 2: Complete session
+        const completeResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({
+                payment: {
+                    handler: 'ap2',
+                    modality: 'human_not_present',
+                    credential_ref: 'visa_token_default'
+                }
+            })
+        });
+
+        const completed = await completeResp.json();
+
+        if (completed.status === 'canceled') {
+            setStep(
+                stepCard('🧾', 'UCP Checkout Session', `Session ${escHtml(session.id)}`, 'done') +
+                stepCard('🚫', 'Fraud Check', `Declined — ${escHtml(completed.decline_reason || 'fraud score exceeded threshold')}`, 'done')
+            );
+            resultDiv.style.display = 'block';
+            contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+                <div style="font-size:64px;margin-bottom:20px;">&#10060;</div>
+                <h3 style="color:#dc2626;">Transaction Declined</h3>
+                <p style="color:#991b1b;margin-top:10px;">${escHtml(completed.decline_reason || 'Fraud score exceeded threshold')}</p>
+                <p style="color:#6b7280;font-size:13px;margin-top:8px;">Fraud score: ${escHtml(String(completed.fraud_score ?? 'N/A'))}</p>
+            </div>`;
+            return;
+        }
+
+        const order = completed.order || {};
+        setStep(
+            stepCard('🧾', 'UCP Checkout Session', `Session ${escHtml(session.id)}`, 'done') +
+            stepCard('🛡️', 'Fraud Check', `Score: ${escHtml(String(order.fraud_score ?? 'N/A'))} — Approved`, 'done') +
+            stepCard('💳', 'Payment Network', `Network: ${escHtml((order.network || 'visa').toUpperCase())} — Authorized`, 'done')
+        );
+
+        resultDiv.style.display = 'block';
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:64px;margin-bottom:20px;">&#9989;</div>
+            <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
+            <p style="color:#6b7280;font-size:13px;margin-bottom:20px;">Transport: UCP REST — dev.ucp.checkout</p>
+            <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
+                <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Fraud Score:</strong> ${escHtml(String(order.fraud_score ?? 'N/A'))}</p>
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                    <strong>Total Charged:</strong>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                </p>
+            </div>
+        </div>`;
+
+    } catch (err) {
+        stepsDiv.innerHTML = '';
+        resultDiv.style.display = 'block';
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:48px;margin-bottom:15px;">&#9888;</div>
+            <h3 style="color:#dc2626;">Something Went Wrong</h3>
+            <p style="color:#991b1b;margin-top:10px;">${escHtml(err.message || 'Unable to complete checkout')}</p>
+        </div>`;
+    }
+}
+
+// UCP A2A checkout flow
+async function runUCPA2A() {
+    const userId = document.getElementById('agent-user-selector').value;
+    const intent = document.getElementById('agent-intent').value;
+    const budget = parseFloat(document.getElementById('agent-budget').value);
+
+    if (!userId) { alert('Please register a user first'); return; }
+    if (!intent)  { alert('Please enter shopping intent'); return; }
+
+    const userData = userKeys[userId];
+    if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const progressDiv = document.getElementById('agent-progress');
+    const stepsDiv    = document.getElementById('agent-steps');
+    const resultDiv   = document.getElementById('agent-result');
+    const contentDiv  = document.getElementById('agent-result-content');
+
+    progressDiv.style.display = 'block';
+    resultDiv.style.display = 'none';
+    stepsDiv.innerHTML = `<div style="background:white;padding:20px;border-radius:8px;">
+        <div style="font-size:32px;margin-bottom:10px;">⏳</div>
+        <p style="color:#374151;">Sending UCP message via A2A transport...</p>
+        <p style="color:#6b7280;font-size:13px;margin-top:5px;">Message type: dev.ucp.checkout.create</p>
+    </div>`;
+
+    try {
+        const msgId = 'msg_' + Date.now();
+
+        // Step 1: Create session via A2A message
+        const createResp = await fetch(`${A2A_URL}/ucp/messages/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: msgId,
+                type: 'dev.ucp.checkout.create',
+                from_did: userData.did,
+                body: {
+                    line_items: [{ id: 'item_1', name: intent, quantity: 1, unit_price: budget }],
+                    buyer: { user_id: userId, user_did: userData.did },
+                    payment: { handler: 'ap2', modality: 'human_not_present' }
+                }
+            })
+        });
+
+        if (!createResp.ok) throw new Error('A2A message delivery failed');
+        const createResult = await createResp.json();
+        const session = createResult.result;
+
+        stepsDiv.innerHTML = `<div style="background:white;padding:20px;border-radius:8px;border-left:4px solid #10b981;margin-bottom:15px;">
+            <div style="display:flex;align-items:center;gap:12px;">
+                <span style="font-size:32px;">📨</span>
+                <strong>A2A Message Routed</strong>
+                <span style="color:#10b981;margin-left:auto;">&#10003;</span>
+            </div>
+            <p style="margin-top:10px;color:#374151;font-size:14px;">
+                Type: <code>dev.ucp.checkout.create</code><br>
+                Session: <code>${escHtml(session.id)}</code> — ${escHtml(session.status)}
+            </p>
+        </div>
+        <div style="background:white;padding:20px;border-radius:8px;border:2px solid #3b82f6;">
+            <span style="font-size:32px;">⏳</span>
+            <strong style="margin-left:12px;">Completing via A2A...</strong>
+        </div>`;
+
+        // Step 2: Complete via A2A message
+        const completeResp = await fetch(`${A2A_URL}/ucp/messages/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'msg_' + Date.now(),
+                type: 'dev.ucp.checkout.complete',
+                from_did: userData.did,
+                body: {
+                    session_id: session.id,
+                    payment: { handler: 'ap2', modality: 'human_not_present', credential_ref: 'visa_token_default' }
+                }
+            })
+        });
+
+        if (!completeResp.ok) throw new Error('A2A complete message failed');
+        const completeResult = await completeResp.json();
+        const completed = completeResult.result;
+        const order = completed.order || {};
+
+        stepsDiv.innerHTML = `
+            <div style="background:white;padding:20px;border-radius:8px;border-left:4px solid #10b981;margin-bottom:12px;">
+                <span style="font-size:28px;">📨</span> <strong>dev.ucp.checkout.create</strong>
+                <span style="color:#10b981;float:right;">&#10003;</span>
+                <p style="margin-top:8px;font-size:13px;color:#6b7280;">Session: ${escHtml(session.id)}</p>
+            </div>
+            <div style="background:white;padding:20px;border-radius:8px;border-left:4px solid #10b981;">
+                <span style="font-size:28px;">📨</span> <strong>dev.ucp.checkout.complete</strong>
+                <span style="color:#10b981;float:right;">&#10003;</span>
+                <p style="margin-top:8px;font-size:13px;color:#6b7280;">Network: ${escHtml((order.network || 'visa').toUpperCase())} — Fraud score: ${escHtml(String(order.fraud_score ?? 'N/A'))}</p>
+            </div>`;
+
+        resultDiv.style.display = 'block';
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:64px;margin-bottom:20px;">&#9989;</div>
+            <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
+            <p style="color:#6b7280;font-size:13px;margin-bottom:20px;">Transport: UCP A2A — dev.ucp.checkout</p>
+            <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
+                <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                    <strong>Total Charged:</strong>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                </p>
+            </div>
+        </div>`;
+
+    } catch (err) {
+        stepsDiv.innerHTML = '';
+        resultDiv.style.display = 'block';
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:48px;margin-bottom:15px;">&#9888;</div>
+            <h3 style="color:#dc2626;">Something Went Wrong</h3>
+            <p style="color:#991b1b;margin-top:10px;">${escHtml(err.message || 'A2A message failed')}</p>
+        </div>`;
+    }
+}
 
 // Generate proper ECDSA signature
 async function generateSignature(data, privateKeyPem) {

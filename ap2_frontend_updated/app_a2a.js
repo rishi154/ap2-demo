@@ -75,7 +75,7 @@ async function runAIAgentA2A() {
                 <div style="font-size: 64px; margin-bottom: 20px;">⚠️</div>
                 <h3 style="color: #dc2626; margin-bottom: 15px; font-size: 24px;">Something Went Wrong</h3>
                 <p style="font-size: 16px; color: #991b1b;">
-                    ${error.message || 'Unable to process your request. Please try again.'}
+                    ${escHtml(error.message || 'Unable to process your request. Please try again.')}
                 </p>
             </div>
         `;
@@ -147,18 +147,18 @@ function displayA2AResults(result) {
             if (agentType === 'shopping' && agent.product) {
                 agentDetails = `
                     <div style="color: #374151; font-size: 15px; line-height: 1.8;">
-                        <div><strong>Product:</strong> ${agent.product.name || 'N/A'}</div>
-                        <div><strong>Price:</strong> $${agent.product.price || 'N/A'}</div>
-                        ${agent.product.merchant ? `<div><strong>Seller:</strong> ${agent.product.merchant}</div>` : ''}
-                        ${agent.product.rating ? `<div><strong>Rating:</strong> ${agent.product.rating} ⭐</div>` : ''}
+                        <div><strong>Product:</strong> ${escHtml(agent.product.name || 'N/A')}</div>
+                        <div><strong>Price:</strong> $${escHtml(String(agent.product.price || 'N/A'))}</div>
+                        ${agent.product.merchant ? `<div><strong>Seller:</strong> ${escHtml(agent.product.merchant)}</div>` : ''}
+                        ${agent.product.rating ? `<div><strong>Rating:</strong> ${escHtml(String(agent.product.rating))} ⭐</div>` : ''}
                     </div>
                 `;
             } else if (agentType === 'merchant' && agent.cart_data) {
                 agentDetails = `
                     <div style="color: #374151; font-size: 15px; line-height: 1.8;">
-                        <div><strong>Items:</strong> ${agent.cart_data.items?.length || 0}</div>
-                        <div><strong>Subtotal:</strong> $${agent.cart_data.total_price || 'N/A'}</div>
-                        ${agent.cart_data.merchant_id ? `<div><strong>Merchant:</strong> ${agent.cart_data.merchant_id}</div>` : ''}
+                        <div><strong>Items:</strong> ${escHtml(String(agent.cart_data.items?.length || 0))}</div>
+                        <div><strong>Subtotal:</strong> $${escHtml(String(agent.cart_data.total_price || 'N/A'))}</div>
+                        ${agent.cart_data.merchant_id ? `<div><strong>Merchant:</strong> ${escHtml(agent.cart_data.merchant_id)}</div>` : ''}
                     </div>
                 `;
             } else if (agentType === 'fraud') {
@@ -174,9 +174,9 @@ function displayA2AResults(result) {
                 agentDetails = `
                     <div style="color: #374151; font-size: 15px; line-height: 1.8;">
                         <div><strong>Status:</strong> <span style="color: #10b981; font-weight: 600;">✓ Payment Authorized</span></div>
-                        ${agent.authorization?.transactionID ? `<div><strong>Order Number:</strong> <code style="background: #f3f4f6; padding: 2px 6px; border-radius: 3px; font-size: 13px;">${agent.authorization.transactionID}</code></div>` : ''}
-                        ${agent.authorization?.authCode ? `<div><strong>Auth Code:</strong> ${agent.authorization.authCode}</div>` : ''}
-                        ${agent.authorization?.amount ? `<div><strong>Amount Charged:</strong> $${agent.authorization.amount}</div>` : ''}
+                        ${agent.authorization?.transactionID ? `<div><strong>Order Number:</strong> <code style="background: #f3f4f6; padding: 2px 6px; border-radius: 3px; font-size: 13px;">${escHtml(agent.authorization.transactionID)}</code></div>` : ''}
+                        ${agent.authorization?.authCode ? `<div><strong>Auth Code:</strong> ${escHtml(agent.authorization.authCode)}</div>` : ''}
+                        ${agent.authorization?.amount ? `<div><strong>Amount Charged:</strong> $${escHtml(String(agent.authorization.amount))}</div>` : ''}
                     </div>
                 `;
             }
@@ -227,22 +227,22 @@ function displayA2AResults(result) {
                 <div style="background: #f9fafb; padding: 25px; border-radius: 8px; margin-top: 20px; text-align: left; max-width: 500px; margin-left: auto; margin-right: auto;">
                     <div style="border-bottom: 1px solid #e5e7eb; padding-bottom: 15px; margin-bottom: 15px;">
                         <p style="font-size: 12px; color: #6b7280; margin-bottom: 5px;">ORDER NUMBER</p>
-                        <p style="font-size: 16px; color: #111827; font-weight: 600; font-family: monospace;">${orderNum}</p>
+                        <p style="font-size: 16px; color: #111827; font-weight: 600; font-family: monospace;">${escHtml(orderNum)}</p>
                     </div>
-                    
+
                     <div style="margin-bottom: 15px;">
                         <p style="font-size: 12px; color: #6b7280; margin-bottom: 5px;">PRODUCT</p>
-                        <p style="font-size: 16px; color: #111827; font-weight: 600;">${result.final_result.product || 'Product'}</p>
+                        <p style="font-size: 16px; color: #111827; font-weight: 600;">${escHtml(result.final_result.product || 'Product')}</p>
                     </div>
-                    
+
                     <div style="margin-bottom: 15px;">
                         <p style="font-size: 12px; color: #6b7280; margin-bottom: 5px;">SELLER</p>
-                        <p style="font-size: 14px; color: #374151;">${merchant}</p>
+                        <p style="font-size: 14px; color: #374151;">${escHtml(merchant)}</p>
                     </div>
-                    
+
                     <div style="border-top: 2px solid #e5e7eb; padding-top: 15px; margin-top: 15px;">
                         <p style="font-size: 12px; color: #6b7280; margin-bottom: 5px;">TOTAL PAID</p>
-                        <p style="font-size: 28px; color: #10b981; font-weight: 700;">$${result.final_result.price || 'N/A'}</p>
+                        <p style="font-size: 28px; color: #10b981; font-weight: 700;">$${escHtml(String(result.final_result.price || 'N/A'))}</p>
                     </div>
                 </div>
                 
@@ -257,7 +257,7 @@ function displayA2AResults(result) {
                 <div style="font-size: 64px; margin-bottom: 20px;">❌</div>
                 <h3 style="color: #dc2626; margin-bottom: 15px; font-size: 24px;">Transaction Failed</h3>
                 <p style="font-size: 16px; color: #991b1b;">
-                    ${result.error || 'Unable to complete purchase. Please try again.'}
+                    ${escHtml(result.error || 'Unable to complete purchase. Please try again.')}
                 </p>
             </div>
         `;

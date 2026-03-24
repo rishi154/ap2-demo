@@ -71,8 +71,15 @@
                         
                         <label style="display: block; margin-bottom: 8px; margin-top: 20px; font-weight: 600; color: #374151;">Maximum Budget ($):</label>
                         <input type="number" id="agent-budget" value="100" min="0" style="width: 100%; max-width: 200px; padding: 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
-                        
-                        <button onclick="runAIAgent()" class="btn btn-primary" style="margin-top: 24px; padding: 12px 24px; font-size: 15px; background: #3b82f6;">
+
+                        <label style="display: block; margin-bottom: 8px; margin-top: 20px; font-weight: 600; color: #374151;">Transport:</label>
+                        <select id="transport-selector" style="width: 100%; max-width: 300px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
+                            <option value="streaming">Streaming Multi-Agent (default)</option>
+                            <option value="ucp-rest">UCP REST (dev.ucp.checkout)</option>
+                            <option value="ucp-a2a">UCP A2A (dev.ucp.checkout via A2A)</option>
+                        </select>
+
+                        <button onclick="shopNow()" class="btn btn-primary" style="margin-top: 24px; padding: 12px 24px; font-size: 15px; background: #3b82f6;">
                             🛍️ Shop Now
                         </button>
                     </div>
