@@ -325,7 +325,7 @@ async def auto_register_processor():
     processor_agent = {
         "agent_id": "ucp_payment_processor",
         "agent_type": "payment_network",
-        "endpoint": "http://localhost:8000/api/v1/ucp",
+        "endpoint": "http://localhost:8080/api/v1/ucp",
         "did": "did:key:z6MkUCPProcessor",
         "public_key": "processor_public_key_placeholder",
         "capabilities": ["payment_authorization", "fraud_detection", "network_routing"],
@@ -334,7 +334,7 @@ async def auto_register_processor():
             "dev.ucp.identity_linking",
             "dev.ucp.shopping.ap2_mandate"
         ],
-        "ucp_profile_url": "http://localhost:8000/.well-known/ucp",
+        "ucp_profile_url": "http://localhost:8080/.well-known/ucp",
         "registered_at": datetime.now(timezone.utc).isoformat(),
         "status": "active",
     }

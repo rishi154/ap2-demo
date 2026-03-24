@@ -1,6 +1,6 @@
 // Configuration
-const API_URL = 'http://localhost:8000/api/v1';
-const UCP_URL = 'http://localhost:8000/api/v1/ucp';
+const API_URL = 'http://localhost:8080/api/v1';
+const UCP_URL = 'http://localhost:8080/api/v1/ucp';
 const A2A_URL = 'http://localhost:9000';
 
 // Global state

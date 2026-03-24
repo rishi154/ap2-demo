@@ -14,12 +14,12 @@ echo Waiting for Payment Processor to initialize...
 timeout /t 5 /nobreak >nul
 
 echo Opening browser...
-start http://localhost:8000
+start http://localhost:8080
 
 echo.
 echo Demo is running:
-echo   Payment Processor: http://localhost:8000
+echo   Payment Processor: http://localhost:8080
 echo   A2A Server:        http://localhost:9000
-echo   API Docs:          http://localhost:8000/docs
+echo   API Docs:          http://localhost:8080/docs
 echo.
 echo Close the two server windows to stop.

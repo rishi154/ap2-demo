@@ -20,7 +20,7 @@ from typing import Tuple
 
 logger = logging.getLogger(__name__)
 
-PROCESSOR_BASE = "http://localhost:8000/api/v1/ucp"
+PROCESSOR_BASE = "http://localhost:8080/api/v1/ucp"
 
 UCP_MESSAGE_TYPES = {
     "dev.ucp.checkout.create",
