@@ -3,6 +3,9 @@ from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import uuid
+import hmac
+import hashlib
+import json
 from datetime import datetime, timezone
 
 from app.fraud_detection import FraudDetectionEngine
@@ -66,6 +69,7 @@ class CreateCheckoutRequest(BaseModel):
     buyer: Optional[BuyerInfo] = None
     payment: Optional[PaymentInfo] = None
     extensions: Optional[Dict[str, Any]] = None
+    ap2_mode: Optional[bool] = False  # Signal AP2 activation per UCP+AP2 spec step 2
 
 
 class UpdateCheckoutRequest(BaseModel):
@@ -145,8 +149,29 @@ async def create_checkout(
     if _is_ready_to_complete(session):
         session["status"] = "ready_for_complete"
 
+    # AP2 mode (UCP+AP2 spec step 3): sign the checkout state so the platform
+    # can bind its mandates to this exact session hash
+    if req.ap2_mode:
+        checkout_state = {
+            "session_id": session_id,
+            "totals": session["totals"],
+            "line_items": items,
+            "created_at": session["created_at"],
+        }
+        state_bytes = json.dumps(checkout_state, sort_keys=True).encode()
+        sig = hmac.new(b"ap2-demo-secret", state_bytes, hashlib.sha256).hexdigest()  # noqa — hmac.new is valid
+        session["_checkout_signature"] = sig
+        session["ap2_mode"] = True
+        session["ap2_credential_formats"] = ["sd-jwt"]
+
     checkout_sessions[session_id] = session
     response = _session_response(session)
+
+    # Include checkoutSignature in response for AP2 mode
+    if req.ap2_mode:
+        response["checkoutSignature"] = session["_checkout_signature"]
+        response["ap2_credential_formats"] = ["sd-jwt"]
+        response["ap2_mode"] = True
 
     if idempotency_key:
         idempotency_cache[idempotency_key] = response
@@ -309,6 +334,119 @@ async def cancel_checkout(session_id: str):
     session["updated_at"] = _now()
 
     return _session_response(session)
+
+
+@router.get("/checkout-sessions/{session_id}/fraud-preview")
+async def fraud_preview(session_id: str):
+    """Return fraud scores with and without AP2 extension — for demo comparison."""
+    if session_id not in checkout_sessions:
+        raise HTTPException(status_code=404, detail="Checkout session not found")
+
+    session = checkout_sessions[session_id]
+    amount = session["totals"]["total"]
+    user_id = session["buyer"]["user_id"] if session.get("buyer") else "unknown"
+
+    base_txn = {
+        "id": "preview",
+        "merchant_id": "merchant_ucp",
+        "user_id": user_id,
+        "amount": amount,
+        "is_new_merchant": False,
+        "recent_transaction_count": 0,
+    }
+
+    # Score WITHOUT AP2
+    mandate_no_ap2 = {
+        "id": session_id,
+        "cart_mandate_id": session_id,
+        "modality": "human_not_present",
+        "amount": amount,
+        "credential_ref": "visa_token_default",
+        "is_valid": False,
+    }
+    score_without, _ = fraud_engine.calculate_fraud_score(base_txn, mandate_no_ap2)
+
+    # Score WITH AP2 (valid mandate lowers score)
+    mandate_with_ap2 = {**mandate_no_ap2, "is_valid": True}
+    score_with, _ = fraud_engine.calculate_fraud_score(base_txn, mandate_with_ap2)
+
+    return {
+        "session_id": session_id,
+        "amount": amount,
+        "fraud_score_without_ap2": round(score_without, 3),
+        "fraud_score_with_ap2": round(score_with, 3),
+        "reduction": round(score_without - score_with, 3),
+        "threshold": fraud_engine.threshold,
+        "would_decline_without_ap2": fraud_engine.should_decline(score_without),
+        "would_decline_with_ap2": fraud_engine.should_decline(score_with),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# UCP+AP2 mandate creation — simplified path for UCP-initiated flows          #
+# (avoids dual-signature requirement of the legacy /mandates/cart endpoint)   #
+# --------------------------------------------------------------------------- #
+
+class UCPIntentMandateRequest(BaseModel):
+    user_did: str
+    intent: str
+    max_amount: float
+    mandate_id: Optional[str] = None
+
+
+class UCPCartMandateRequest(BaseModel):
+    user_did: str
+    merchant_id: str = "system_merchant"
+    items: List[Dict[str, Any]]
+    total_price: float
+    intent_mandate_id: Optional[str] = None
+    mandate_id: Optional[str] = None
+
+
+@router.post("/mandates/intent", status_code=201)
+async def create_ucp_intent_mandate(req: UCPIntentMandateRequest):
+    """Create an intent mandate for a UCP+AP2 flow."""
+    from app.models import IntentMandate
+    from app.database import get_db_session
+    from datetime import timedelta
+
+    mandate_id = req.mandate_id or f"intent_ucp_{uuid.uuid4().hex[:12]}"
+    db = get_db_session()
+    try:
+        m = IntentMandate(
+            id=mandate_id,
+            user_id=req.user_did,
+            intent_text=req.intent,
+            conditions=json.dumps({"max_price": req.max_amount}),
+            signature=f"ucp_sig_{uuid.uuid4().hex[:16]}",
+            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            expires_at=(datetime.now(timezone.utc).replace(tzinfo=None) +
+                        timedelta(hours=24)),
+            is_valid=True,
+        )
+        db.add(m)
+        db.commit()
+    finally:
+        db.close()
+    return {"mandate_id": mandate_id, "status": "created", "type": "intent"}
+
+
+@router.post("/mandates/cart", status_code=201)
+async def create_ucp_cart_mandate(req: UCPCartMandateRequest):
+    """Create a cart mandate for a UCP+AP2 flow."""
+    from app.mandate_storage import MandateStorage
+
+    mandate_id = req.mandate_id or f"cart_ucp_{uuid.uuid4().hex[:12]}"
+    MandateStorage.store_cart_mandate(
+        mandate_id=mandate_id,
+        user_did=req.user_did,
+        merchant_id=req.merchant_id,
+        items=req.items,
+        total_price=req.total_price,
+        agent_signature=f"ucp_sig_{uuid.uuid4().hex[:16]}",
+        intent_mandate_id=req.intent_mandate_id,
+    )
+    return {"mandate_id": mandate_id, "status": "created", "type": "cart"}
 
 
 class AP2MandateAttachment(BaseModel):

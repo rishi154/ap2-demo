@@ -36,6 +36,8 @@ async function shopNow() {
         await runUCPCheckout();
     } else if (transport === 'ucp-a2a') {
         await runUCPA2A();
+    } else if (transport === 'ucp-ap2') {
+        await runUCPWithAP2();
     } else {
         await runAIAgent(); // default: streaming multi-agent
     }
@@ -167,6 +169,241 @@ async function runUCPCheckout() {
             <h3 style="color:#dc2626;">Something Went Wrong</h3>
             <p style="color:#991b1b;margin-top:10px;">${escHtml(err.message || 'Unable to complete checkout')}</p>
         </div>`;
+    }
+}
+
+// UCP + AP2 — full 7-step flow per ucp.dev/documentation/ucp-and-ap2/
+async function runUCPWithAP2() {
+    const userId = document.getElementById('agent-user-selector').value;
+    const intent = document.getElementById('agent-intent').value;
+    const budget = parseFloat(document.getElementById('agent-budget').value);
+
+    if (!userId) { alert('Please register a user first in the Registration tab'); return; }
+    if (!intent)  { alert('Please enter shopping intent'); return; }
+
+    const userData = userKeys[userId];
+    if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const progressDiv = document.getElementById('agent-progress');
+    const stepsDiv    = document.getElementById('agent-steps');
+    const resultDiv   = document.getElementById('agent-result');
+    const contentDiv  = document.getElementById('agent-result-content');
+
+    progressDiv.style.display = 'block';
+    resultDiv.style.display = 'none';
+
+    function step(icon, label, detail, status = 'running') {
+        const border = status === 'running'
+            ? 'border:2px solid #7c3aed;box-shadow:0 0 0 3px rgba(124,58,237,.1);'
+            : status === 'done' ? 'border-left:4px solid #10b981;'
+            : 'border-left:4px solid #dc2626;';
+        const badge = status === 'done'
+            ? '<span style="color:#10b981;margin-left:auto;font-size:18px;">&#10003;</span>'
+            : status === 'error' ? '<span style="color:#dc2626;margin-left:auto;">&#10007;</span>' : '';
+        return `<div style="background:white;padding:16px 20px;margin-bottom:12px;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);${border}">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                <span style="font-size:26px;">${icon}</span>
+                <strong style="font-size:15px;color:#111827;">${escHtml(label)}</strong>
+                ${badge}
+            </div>
+            <div style="color:#374151;font-size:13px;line-height:1.6;">${escHtml(detail)}</div>
+        </div>`;
+    }
+
+    let steps = [];
+    function render() { stepsDiv.innerHTML = steps.join(''); }
+
+    try {
+        // ── Step 1: Discovery ──────────────────────────────────────────────
+        steps = [step('🔍', 'Step 1 — Discovery', 'Checking business supports dev.ucp.shopping.ap2_mandate...')];
+        render();
+
+        const discResp = await fetch(`${API_URL.replace('/api/v1','')}/.well-known/ucp`);
+        const disc = await discResp.json();
+        const ap2Supported = disc.capabilities?.includes('dev.ucp.shopping.ap2_mandate');
+        if (!ap2Supported) throw new Error('Business does not support dev.ucp.shopping.ap2_mandate');
+
+        steps[0] = step('🔍', 'Step 1 — Discovery', `Business declares AP2 support ✓  (${escHtml(disc.name)})`, 'done');
+        render();
+
+        // ── Step 2: Create UCP Session with AP2 activation ────────────────
+        steps.push(step('🛒', 'Step 2 — Session Activation', 'Creating UCP checkout session with ap2_mode=true...'));
+        render();
+
+        const lineItems = [{ id: 'item_' + Date.now(), name: intent, quantity: 1, unit_price: budget }];
+        const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
+            method: 'POST',
+            body: JSON.stringify({
+                line_items: lineItems,
+                buyer: { user_id: userId, user_did: userData.did },
+                payment: { handler: 'ap2', modality: 'human_not_present' },
+                ap2_mode: true
+            })
+        });
+        if (!createResp.ok) throw new Error('Failed to create checkout session');
+        const session = await createResp.json();
+
+        steps[1] = step('🛒', 'Step 2 — Session Activation', `Session ${escHtml(session.id)} created with AP2 mode active`, 'done');
+        render();
+
+        // ── Step 3: checkoutSignature received ────────────────────────────
+        steps.push(step('✍️', 'Step 3 — Checkout Signature', 'Business signs checkout state...'));
+        render();
+
+        const sig = session.checkoutSignature;
+        if (!sig) throw new Error('Business did not return checkoutSignature');
+
+        steps[2] = step('✍️', 'Step 3 — Checkout Signature',
+            `Detached HMAC-SHA256 received\n${escHtml(sig.slice(0, 16))}...${escHtml(sig.slice(-8))}  (binds mandates to this session)`, 'done');
+        render();
+
+        // ── Step 4: Get fraud preview (score WITHOUT AP2) ─────────────────
+        steps.push(step('🛡️', 'Step 4 — Fraud Preview', 'Calculating baseline fraud score (no AP2 mandates yet)...'));
+        render();
+
+        const previewResp = await fetch(`${UCP_URL}/checkout-sessions/${session.id}/fraud-preview`);
+        const preview = await previewResp.json();
+
+        steps[3] = step('🛡️', 'Step 4 — Fraud Preview',
+            `Without AP2: fraud score ${escHtml(String(preview.fraud_score_without_ap2))} ${preview.would_decline_without_ap2 ? '⚠️ WOULD DECLINE' : '(would approve)'}`, 'done');
+        render();
+
+        // ── Step 5: Create AP2 mandates ───────────────────────────────────
+        steps.push(step('📜', 'Step 5 — AP2 Mandates', 'Platform generates CheckoutMandate (intent) + PaymentMandate (cart)...'));
+        render();
+
+        // Intent mandate (CheckoutMandate) via UCP mandate endpoint
+        const intentResp = await ucpFetch(`${UCP_URL}/mandates/intent`, {
+            method: 'POST',
+            body: JSON.stringify({
+                user_did: userData.did,
+                intent: intent,
+                max_amount: budget
+            })
+        });
+        if (!intentResp.ok) throw new Error('Failed to create intent mandate');
+        const intentData = await intentResp.json();
+        const intentMandateId = intentData.mandate_id;
+
+        // Cart mandate (PaymentMandate) via UCP mandate endpoint
+        const cartResp = await ucpFetch(`${UCP_URL}/mandates/cart`, {
+            method: 'POST',
+            body: JSON.stringify({
+                user_did: userData.did,
+                merchant_id: 'system_merchant',
+                items: lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
+                total_price: budget,
+                intent_mandate_id: intentMandateId
+            })
+        });
+        if (!cartResp.ok) throw new Error('Failed to create cart mandate');
+        const cartData = await cartResp.json();
+        const cartMandateId = cartData.mandate_id;
+
+        steps[4] = step('📜', 'Step 5 — AP2 Mandates',
+            `CheckoutMandate (intent): ${escHtml(intentMandateId)}\nPaymentMandate (cart): ${escHtml(cartMandateId)}`, 'done');
+        render();
+
+        // ── Step 6: Attach mandates to UCP session ────────────────────────
+        steps.push(step('🔗', 'Step 6 — Mandate Submission', `Attaching AP2 chain to session ${escHtml(session.id)}...`));
+        render();
+
+        const attachResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/ap2-mandate`, {
+            method: 'PUT',
+            body: JSON.stringify({
+                cart_mandate_id: cartMandateId,
+                intent_mandate_id: intentMandateId,
+                modality: 'human_not_present',
+                credential_ref: 'visa_token_default'
+            })
+        });
+        if (!attachResp.ok) {
+            const err = await attachResp.json();
+            throw new Error('Mandate attachment failed: ' + JSON.stringify(err.detail || err));
+        }
+
+        steps[5] = step('🔗', 'Step 6 — Mandate Submission',
+            `dev.ucp.shopping.ap2_mandate attached ✓\nIntent → Cart chain validated against database`, 'done');
+        render();
+
+        // ── Step 7: Complete — with fraud score improvement ───────────────
+        steps.push(step('💳', 'Step 7 — Completion & Verification', 'Business verifies CheckoutMandate, processor verifies PaymentMandate...'));
+        render();
+
+        const completeResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/complete`, {
+            method: 'POST',
+            body: JSON.stringify({
+                payment: { handler: 'ap2', modality: 'human_not_present', credential_ref: 'visa_token_default' }
+            })
+        });
+        const completed = await completeResp.json();
+
+        if (completed.status === 'canceled') {
+            steps[6] = step('💳', 'Step 7 — Completion & Verification',
+                `Declined — ${escHtml(completed.decline_reason || 'fraud score exceeded threshold')}  (score: ${escHtml(String(completed.fraud_score))})`, 'error');
+            render();
+            resultDiv.style.display = 'block';
+            contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+                <div style="font-size:64px;margin-bottom:16px;">&#10060;</div>
+                <h3 style="color:#dc2626;">Transaction Declined</h3>
+                <p style="color:#991b1b;margin-top:8px;">${escHtml(completed.decline_reason || 'Fraud score exceeded threshold')}</p>
+            </div>`;
+            return;
+        }
+
+        const order = completed.order || {};
+        steps[6] = step('💳', 'Step 7 — Completion & Verification',
+            `Fraud score WITH AP2: ${escHtml(String(order.fraud_score ?? 'N/A'))}  (was ${escHtml(String(preview.fraud_score_without_ap2))} without)\nNetwork: ${escHtml((order.network || 'visa').toUpperCase())} — Authorized`, 'done');
+        render();
+
+        // ── Result ────────────────────────────────────────────────────────
+        resultDiv.style.display = 'block';
+        const reduction = preview.fraud_score_without_ap2 - (order.fraud_score ?? preview.fraud_score_with_ap2);
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:64px;margin-bottom:16px;">&#9989;</div>
+            <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
+            <div style="display:inline-block;background:#ede9fe;color:#6d28d9;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:20px;">UCP + AP2 &nbsp;·&nbsp; dev.ucp.shopping.ap2_mandate</div>
+
+            <!-- Fraud score comparison -->
+            <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:20px;max-width:480px;margin:0 auto 20px;">
+                <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;margin-bottom:14px;">AP2 Mandate Effect on Fraud Score</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;">
+                    <div style="text-align:center;flex:1;background:#fef2f2;padding:14px;border-radius:8px;">
+                        <div style="font-size:11px;color:#991b1b;font-weight:600;margin-bottom:4px;">WITHOUT AP2</div>
+                        <div style="font-size:28px;font-weight:700;color:#dc2626;">${escHtml(String(preview.fraud_score_without_ap2))}</div>
+                        <div style="font-size:11px;color:#6b7280;margin-top:4px;">${preview.would_decline_without_ap2 ? '⚠️ Would decline' : 'Would approve'}</div>
+                    </div>
+                    <div style="font-size:24px;color:#7c3aed;font-weight:700;">→</div>
+                    <div style="text-align:center;flex:1;background:#f0fdf4;padding:14px;border-radius:8px;">
+                        <div style="font-size:11px;color:#065f46;font-weight:600;margin-bottom:4px;">WITH AP2</div>
+                        <div style="font-size:28px;font-weight:700;color:#10b981;">${escHtml(String(order.fraud_score ?? preview.fraud_score_with_ap2))}</div>
+                        <div style="font-size:11px;color:#6b7280;margin-top:4px;">&#10003; Approved</div>
+                    </div>
+                </div>
+                <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb;font-size:13px;color:#7c3aed;font-weight:600;">
+                    AP2 mandate chain reduced fraud score by ${escHtml(String(Math.round(reduction * 1000) / 1000))}
+                </div>
+            </div>
+
+            <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
+                <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Intent Mandate:</strong> <code style="font-size:11px;">${escHtml(intentMandateId)}</code></p>
+                <p style="margin-bottom:8px;"><strong>Cart Mandate:</strong> <code style="font-size:11px;">${escHtml(cartMandateId)}</code></p>
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                    <strong>Total Charged:</strong>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                </p>
+            </div>
+        </div>`;
+
+    } catch (err) {
+        stepsDiv.innerHTML = steps.join('') +
+            `<div style="background:#fef2f2;padding:16px;border-radius:8px;border-left:4px solid #dc2626;margin-top:8px;">
+                <strong style="color:#dc2626;">Error:</strong> <span style="color:#991b1b;">${escHtml(err.message)}</span>
+            </div>`;
+        resultDiv.style.display = 'none';
     }
 }
 
