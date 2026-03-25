@@ -56,7 +56,9 @@ async def route_ucp_message(message: dict) -> Tuple[bool, dict]:
     from_did = message.get("from", "did:key:unknown")
     headers = _ucp_headers(from_did)
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    # complete calls payment_network_agent → Global Payments, needs longer timeout
+    timeout = 90.0 if msg_type == "dev.ucp.checkout.complete" else 15.0
+    async with httpx.AsyncClient(timeout=timeout) as client:
         try:
             result = await _dispatch(client, msg_type, body, headers)
             logger.info(f"UCP message routed: {msg_type} → {result.get('status', result.get('id', 'ok'))}")
