@@ -247,9 +247,13 @@ async function runUCPCheckout() {
                 ${order.authorization_code ? `<p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code style="color:#059669;">${escHtml(order.authorization_code)}</code></p>` : ''}
                 ${order.processor_response ? `<p style="margin-bottom:8px;"><strong>Processor Response:</strong> <code>${escHtml(order.processor_response)}</code></p>` : ''}
                 <p style="margin-bottom:8px;"><strong>Fraud Score:</strong> ${escHtml(String(order.fraud_score ?? 'N/A'))}</p>
-                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:4px;">
+                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(completed.totals?.subtotal ?? productPrice))}</span><br>
+                    <span style="color:#6b7280;font-size:13px;">Tax (8%): $${escHtml(String(completed.totals?.tax ?? ''))}</span>
+                </p>
+                <p style="margin-top:8px;">
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? productPrice))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? completed.totals?.total ?? productPrice))}</span>
                 </p>
             </div>
         </div>`;
@@ -606,9 +610,13 @@ async function runUCPA2A() {
                 <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'VISA').toUpperCase())}</p>
                 ${order.authorization_code ? `<p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code style="color:#059669;">${escHtml(order.authorization_code)}</code></p>` : ''}
                 ${order.processor_response ? `<p style="margin-bottom:8px;"><strong>Processor Response:</strong> <code>${escHtml(order.processor_response)}</code></p>` : ''}
-                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:4px;">
+                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(completed.totals?.subtotal ?? productPrice))}</span><br>
+                    <span style="color:#6b7280;font-size:13px;">Tax (8%): $${escHtml(String(completed.totals?.tax ?? ''))}</span>
+                </p>
+                <p style="margin-top:8px;">
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? productPrice))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? completed.totals?.total ?? productPrice))}</span>
                 </p>
             </div>
         </div>`;
