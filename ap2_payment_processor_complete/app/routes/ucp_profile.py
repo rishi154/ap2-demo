@@ -9,11 +9,18 @@ UCP_PROFILE = {
     "name": "AP2 Payment Processor",
     "description": "Global Payments UCP-compliant processor with AP2 mandate support",
     "capabilities": [
+        "dev.ucp.shopping.catalog.search",
+        "dev.ucp.shopping.catalog.lookup",
         "dev.ucp.checkout",
-        "dev.ucp.identity_linking",
-        "dev.ucp.shopping.ap2_mandate"
+        "dev.ucp.shopping.ap2_mandate",
+        "dev.ucp.identity_linking"
     ],
     "services": {
+        "catalog": {
+            "search_endpoint": "/api/v1/ucp/catalog/search",
+            "lookup_endpoint": "/api/v1/ucp/catalog/products/{product_id}",
+            "description": "UCP product catalog — search and lookup with pricing, availability, variants"
+        },
         "rest": {
             "endpoint": "/api/v1/ucp/checkout-sessions",
             "description": "UCP REST checkout sessions"

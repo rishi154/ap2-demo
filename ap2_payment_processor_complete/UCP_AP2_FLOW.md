@@ -1,7 +1,7 @@
 # UCP + AP2 Flow — End to End
 
 Full sequence from user registration to completed purchase via the
-UCP + AP2 transport (7-step flow per ucp.dev/documentation/ucp-and-ap2/).
+UCP + AP2 transport (8-step flow per ucp.dev/documentation/ucp-and-ap2/).
 
 ```mermaid
 sequenceDiagram
@@ -27,10 +27,16 @@ sequenceDiagram
     %% ── Shop Now: UCP + AP2 ────────────────────────────────────────────────
     rect rgb(237, 233, 254)
         Note over User,DB: SHOP NOW — UCP + AP2 (transport selector)
-        UI->>PP: GET /api/v1/ucp/products
-        PP-->>UI: { products: [ { id, name, price, merchant, emoji } ] }
+        UI->>PP: POST /api/v1/ucp/catalog/search { limit: 20 }
+        PP-->>UI: { capability: "dev.ucp.shopping.catalog.search", products: [...] }
         UI->>User: Product grid displayed
         User->>UI: Select product → Shop Now
+
+        %% Step 0
+        Note over UI,PP: Step 0 — Catalog Discovery
+        UI->>PP: GET /api/v1/ucp/catalog/products/{product_id}
+        PP-->>UI: { capability: "dev.ucp.shopping.catalog.lookup",<br/>product: { id, name, price, merchant, emoji, availability, variants } }
+        UI->>UI: Confirm product details and price
 
         %% Step 1
         Note over UI,PP: Step 1 — Discovery
@@ -103,7 +109,8 @@ sequenceDiagram
 | Step | File |
 |---|---|
 | User registration | `app/routes/users.py` |
-| Product catalog | `app/routes/ucp_checkout.py` → `list_products()` |
+| Catalog search | `app/routes/ucp_checkout.py` → `catalog_search()` |
+| Catalog lookup | `app/routes/ucp_checkout.py` → `catalog_lookup()` |
 | Discovery profile | `app/routes/ucp_profile.py` |
 | Session creation + checkoutSignature | `app/routes/ucp_checkout.py` → `create_checkout()` |
 | Fraud preview | `app/routes/ucp_checkout.py` → `fraud_preview()` |

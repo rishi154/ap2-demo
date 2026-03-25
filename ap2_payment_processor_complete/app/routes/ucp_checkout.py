@@ -22,21 +22,75 @@ fraud_engine = FraudDetectionEngine(threshold=0.7)
 mandate_validator = MandateValidator()
 
 # ---------------------------------------------------------------------------
-# Static product catalog — used by UCP flows where the human selects a product
+# UCP Catalog — dev.ucp.shopping.catalog.search / .lookup
 # ---------------------------------------------------------------------------
 PRODUCT_CATALOG = [
-    {"id": "prod_001", "name": "White Running Shoes", "price": 89.99, "category": "Footwear", "merchant": "SportZone", "emoji": "👟"},
-    {"id": "prod_002", "name": "Wireless Noise-Cancelling Headphones", "price": 149.99, "category": "Electronics", "merchant": "TechHub", "emoji": "🎧"},
-    {"id": "prod_003", "name": "Stainless Steel Water Bottle", "price": 34.99, "category": "Sports", "merchant": "EcoGear", "emoji": "🍶"},
-    {"id": "prod_004", "name": "Laptop Stand — Aluminium", "price": 59.99, "category": "Accessories", "merchant": "DeskPro", "emoji": "💻"},
-    {"id": "prod_005", "name": "Organic Cotton T-Shirt", "price": 29.99, "category": "Apparel", "merchant": "GreenWear", "emoji": "👕"},
-    {"id": "prod_006", "name": "Smart Watch Fitness Tracker", "price": 199.99, "category": "Electronics", "merchant": "TechHub", "emoji": "⌚"},
+    {"id": "prod_001", "name": "White Running Shoes", "price": 89.99, "category": "Footwear", "merchant": "SportZone", "emoji": "👟", "availability": "in_stock", "variants": ["US 8", "US 9", "US 10", "US 11"]},
+    {"id": "prod_002", "name": "Wireless Noise-Cancelling Headphones", "price": 149.99, "category": "Electronics", "merchant": "TechHub", "emoji": "🎧", "availability": "in_stock", "variants": ["Black", "White", "Silver"]},
+    {"id": "prod_003", "name": "Stainless Steel Water Bottle", "price": 34.99, "category": "Sports", "merchant": "EcoGear", "emoji": "🍶", "availability": "in_stock", "variants": ["500ml", "750ml", "1L"]},
+    {"id": "prod_004", "name": "Laptop Stand — Aluminium", "price": 59.99, "category": "Accessories", "merchant": "DeskPro", "emoji": "💻", "availability": "in_stock", "variants": ["Silver", "Space Grey"]},
+    {"id": "prod_005", "name": "Organic Cotton T-Shirt", "price": 29.99, "category": "Apparel", "merchant": "GreenWear", "emoji": "👕", "availability": "in_stock", "variants": ["XS", "S", "M", "L", "XL"]},
+    {"id": "prod_006", "name": "Smart Watch Fitness Tracker", "price": 199.99, "category": "Electronics", "merchant": "TechHub", "emoji": "⌚", "availability": "in_stock", "variants": ["Black", "Rose Gold"]},
 ]
 
-@router.get("/products")
-async def list_products():
-    """Product catalog for UCP checkout flows."""
-    return {"products": PRODUCT_CATALOG}
+_CATALOG_INDEX = {p["id"]: p for p in PRODUCT_CATALOG}
+
+
+class CatalogSearchRequest(BaseModel):
+    query: Optional[str] = None
+    category: Optional[str] = None
+    max_price: Optional[float] = None
+    min_price: Optional[float] = None
+    limit: int = 20
+
+
+@router.post("/catalog/search")
+async def catalog_search(req: CatalogSearchRequest):
+    """UCP Catalog capability: dev.ucp.shopping.catalog.search
+
+    Agents query this endpoint to discover products with real-time
+    pricing, availability, and variants before initiating checkout.
+    """
+    results = list(PRODUCT_CATALOG)
+
+    if req.query:
+        q = req.query.lower()
+        results = [p for p in results if q in p["name"].lower() or q in p["category"].lower() or q in p["merchant"].lower()]
+
+    if req.category:
+        results = [p for p in results if p["category"].lower() == req.category.lower()]
+
+    if req.max_price is not None:
+        results = [p for p in results if p["price"] <= req.max_price]
+
+    if req.min_price is not None:
+        results = [p for p in results if p["price"] >= req.min_price]
+
+    results = results[:req.limit]
+
+    return {
+        "capability": "dev.ucp.shopping.catalog.search",
+        "query": req.query,
+        "filters": {"category": req.category, "max_price": req.max_price, "min_price": req.min_price},
+        "total": len(results),
+        "products": results,
+    }
+
+
+@router.get("/catalog/products/{product_id}")
+async def catalog_lookup(product_id: str):
+    """UCP Catalog capability: dev.ucp.shopping.catalog.lookup
+
+    Returns full product detail including real-time pricing,
+    availability, and variants for a specific product ID.
+    """
+    product = _CATALOG_INDEX.get(product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+    return {
+        "capability": "dev.ucp.shopping.catalog.lookup",
+        "product": product,
+    }
 
 # In-memory stores
 checkout_sessions: Dict[str, dict] = {}

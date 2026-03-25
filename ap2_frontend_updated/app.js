@@ -83,7 +83,12 @@ async function loadProductCatalog() {
     const grid = document.getElementById('product-grid');
     if (!grid) return;
     try {
-        const resp = await fetch(`${UCP_URL}/products`);
+        // UCP Catalog capability: dev.ucp.shopping.catalog.search
+        const resp = await fetch(`${UCP_URL}/catalog/search`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ limit: 20 })
+        });
         const data = await resp.json();
         grid.innerHTML = data.products.map(p => `
             <div class="product-card" data-id="${escHtml(p.id)}" data-name="${escHtml(p.name)}" data-price="${escHtml(String(p.price))}"
@@ -269,17 +274,17 @@ async function runUCPCheckout() {
     }
 }
 
-// UCP + AP2 — full 7-step flow per ucp.dev/documentation/ucp-and-ap2/
+// UCP + AP2 — full 8-step flow per ucp.dev/documentation/ucp-and-ap2/
 async function runUCPWithAP2() {
     const userId = document.getElementById('agent-user-selector').value;
-    const intent = document.getElementById('agent-intent').value;
-    const budget = parseFloat(document.getElementById('agent-budget').value);
 
     if (!userId) { alert('Please register a user first in the Registration tab'); return; }
-    if (!intent)  { alert('Please enter shopping intent'); return; }
+    if (!_selectedProduct) { alert('Please select a product first'); return; }
 
     const userData = userKeys[userId];
     if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const product = _selectedProduct;
 
     const progressDiv = document.getElementById('agent-progress');
     const stepsDiv    = document.getElementById('agent-steps');
@@ -311,8 +316,21 @@ async function runUCPWithAP2() {
     function render() { stepsDiv.innerHTML = steps.join(''); }
 
     try {
+        // ── Step 0: Catalog Discovery ──────────────────────────────────────
+        steps = [step('📦', 'Step 0 — Catalog Discovery', `Looking up ${escHtml(product.name)} via dev.ucp.shopping.catalog.lookup...`)];
+        render();
+
+        const lookupResp = await fetch(`${UCP_URL}/catalog/products/${encodeURIComponent(product.id)}`);
+        if (!lookupResp.ok) throw new Error('Catalog lookup failed for product: ' + product.id);
+        const catalogProduct = await lookupResp.json();
+        const cp = catalogProduct.product || product;
+
+        steps[0] = step('📦', 'Step 0 — Catalog Discovery',
+            `dev.ucp.shopping.catalog.lookup ✓\n${escHtml(cp.name)}  ${escHtml(cp.emoji || '')}  $${escHtml(String(cp.price))}  (${escHtml(cp.merchant || '')})`, 'done');
+        render();
+
         // ── Step 1: Discovery ──────────────────────────────────────────────
-        steps = [step('🔍', 'Step 1 — Discovery', 'Checking business supports dev.ucp.shopping.ap2_mandate...')];
+        steps.push(step('🔍', 'Step 1 — Discovery', 'Checking business supports dev.ucp.shopping.ap2_mandate...'));
         render();
 
         const discResp = await fetch(`${API_URL.replace('/api/v1','')}/.well-known/ucp`);
@@ -320,14 +338,14 @@ async function runUCPWithAP2() {
         const ap2Supported = disc.capabilities?.includes('dev.ucp.shopping.ap2_mandate');
         if (!ap2Supported) throw new Error('Business does not support dev.ucp.shopping.ap2_mandate');
 
-        steps[0] = step('🔍', 'Step 1 — Discovery', `Business declares AP2 support ✓  (${escHtml(disc.name)})`, 'done');
+        steps[1] = step('🔍', 'Step 1 — Discovery', `Business declares AP2 support ✓  (${escHtml(disc.name)})`, 'done');
         render();
 
         // ── Step 2: Create UCP Session with AP2 activation ────────────────
         steps.push(step('🛒', 'Step 2 — Session Activation', 'Creating UCP checkout session with ap2_mode=true...'));
         render();
 
-        const lineItems = [{ id: 'item_' + Date.now(), name: intent, quantity: 1, unit_price: budget }];
+        const lineItems = [{ id: cp.id || product.id, name: cp.name, quantity: 1, unit_price: cp.price }];
         const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
             method: 'POST',
             body: JSON.stringify({
@@ -340,7 +358,7 @@ async function runUCPWithAP2() {
         if (!createResp.ok) throw new Error('Failed to create checkout session');
         const session = await createResp.json();
 
-        steps[1] = step('🛒', 'Step 2 — Session Activation', `Session ${escHtml(session.id)} created with AP2 mode active`, 'done');
+        steps[2] = step('🛒', 'Step 2 — Session Activation', `Session ${escHtml(session.id)} created with AP2 mode active`, 'done');
         render();
 
         // ── Step 3: checkoutSignature received ────────────────────────────
@@ -350,7 +368,7 @@ async function runUCPWithAP2() {
         const sig = session.checkoutSignature;
         if (!sig) throw new Error('Business did not return checkoutSignature');
 
-        steps[2] = step('✍️', 'Step 3 — Checkout Signature',
+        steps[3] = step('✍️', 'Step 3 — Checkout Signature',
             `Detached HMAC-SHA256 received\n${escHtml(sig.slice(0, 16))}...${escHtml(sig.slice(-8))}  (binds mandates to this session)`, 'done');
         render();
 
@@ -361,7 +379,7 @@ async function runUCPWithAP2() {
         const previewResp = await fetch(`${UCP_URL}/checkout-sessions/${session.id}/fraud-preview`);
         const preview = await previewResp.json();
 
-        steps[3] = step('🛡️', 'Step 4 — Fraud Preview',
+        steps[4] = step('🛡️', 'Step 4 — Fraud Preview',
             `Without AP2: fraud score ${escHtml(String(preview.fraud_score_without_ap2))} ${preview.would_decline_without_ap2 ? '⚠️ WOULD DECLINE' : '(would approve)'}`, 'done');
         render();
 
@@ -374,8 +392,8 @@ async function runUCPWithAP2() {
             method: 'POST',
             body: JSON.stringify({
                 user_did: userData.did,
-                intent: intent,
-                max_amount: budget
+                intent: cp.name,
+                max_amount: cp.price
             })
         });
         if (!intentResp.ok) throw new Error('Failed to create intent mandate');
@@ -387,9 +405,9 @@ async function runUCPWithAP2() {
             method: 'POST',
             body: JSON.stringify({
                 user_did: userData.did,
-                merchant_id: 'system_merchant',
+                merchant_id: cp.merchant || 'system_merchant',
                 items: lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
-                total_price: budget,
+                total_price: cp.price,
                 intent_mandate_id: intentMandateId
             })
         });
@@ -397,7 +415,7 @@ async function runUCPWithAP2() {
         const cartData = await cartResp.json();
         const cartMandateId = cartData.mandate_id;
 
-        steps[4] = step('📜', 'Step 5 — AP2 Mandates',
+        steps[5] = step('📜', 'Step 5 — AP2 Mandates',
             `CheckoutMandate (intent): ${escHtml(intentMandateId)}\nPaymentMandate (cart): ${escHtml(cartMandateId)}`, 'done');
         render();
 
@@ -419,7 +437,7 @@ async function runUCPWithAP2() {
             throw new Error('Mandate attachment failed: ' + JSON.stringify(err.detail || err));
         }
 
-        steps[5] = step('🔗', 'Step 6 — Mandate Submission',
+        steps[6] = step('🔗', 'Step 6 — Mandate Submission',
             `dev.ucp.shopping.ap2_mandate attached ✓\nIntent → Cart chain validated against database`, 'done');
         render();
 
@@ -436,7 +454,7 @@ async function runUCPWithAP2() {
         const completed = await completeResp.json();
 
         if (completed.status === 'canceled') {
-            steps[6] = step('💳', 'Step 7 — Completion & Verification',
+            steps[7] = step('💳', 'Step 7 — Completion & Verification',
                 `Declined — ${escHtml(completed.decline_reason || 'fraud score exceeded threshold')}  (score: ${escHtml(String(completed.fraud_score))})`, 'error');
             render();
             resultDiv.style.display = 'block';
@@ -449,7 +467,7 @@ async function runUCPWithAP2() {
         }
 
         const order = completed.order || {};
-        steps[6] = step('💳', 'Step 7 — Completion & Verification',
+        steps[7] = step('💳', 'Step 7 — Completion & Verification',
             `Fraud score WITH AP2: ${escHtml(String(order.fraud_score ?? 'N/A'))}  (was ${escHtml(String(preview.fraud_score_without_ap2))} without)\nNetwork: ${escHtml((order.network || 'visa').toUpperCase())} — Authorized`, 'done');
         render();
 
@@ -483,14 +501,20 @@ async function runUCPWithAP2() {
             </div>
 
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
+                <p style="margin-bottom:8px;"><strong>Product:</strong> ${escHtml(cp.name)} ${escHtml(cp.emoji || '')}</p>
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code>${escHtml(order.authorization_code || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Intent Mandate:</strong> <code style="font-size:11px;">${escHtml(intentMandateId)}</code></p>
                 <p style="margin-bottom:8px;"><strong>Cart Mandate:</strong> <code style="font-size:11px;">${escHtml(cartMandateId)}</code></p>
-                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;margin-bottom:4px;">
+                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(completed.totals?.subtotal ?? cp.price))}</span><br>
+                    <span style="color:#6b7280;font-size:13px;">Tax (8%): $${escHtml(String(completed.totals?.tax ?? ''))}</span>
+                </p>
+                <p>
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(completed.totals?.total ?? order.amount_charged ?? cp.price))}</span>
                 </p>
             </div>
         </div>`;
