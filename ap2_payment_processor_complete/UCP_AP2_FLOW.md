@@ -8,7 +8,7 @@ sequenceDiagram
     actor User
     participant UI as Browser (UI)
     participant PP as Payment Processor<br/>:8080
-    participant A2A as A2A Server<br/>:9000
+    participant GP as Global Payments<br/>stagegw.transnox.com
     participant DB as SQLite DB
 
     %% ── User Registration ──────────────────────────────────────────────────
@@ -27,7 +27,10 @@ sequenceDiagram
     %% ── Shop Now: UCP + AP2 ────────────────────────────────────────────────
     rect rgb(237, 233, 254)
         Note over User,DB: SHOP NOW — UCP + AP2 (transport selector)
-        User->>UI: Select intent, budget → Shop Now
+        UI->>PP: GET /api/v1/ucp/products
+        PP-->>UI: { products: [ { id, name, price, merchant, emoji } ] }
+        UI->>User: Product grid displayed
+        User->>UI: Select product → Shop Now
 
         %% Step 1
         Note over UI,PP: Step 1 — Discovery
@@ -37,10 +40,11 @@ sequenceDiagram
 
         %% Step 2
         Note over UI,PP: Step 2 — Session Activation (ap2_mode=true)
-        UI->>PP: POST /api/v1/ucp/checkout-sessions<br/>{ line_items, buyer, payment, ap2_mode: true }<br/>Headers: UCP-Agent, Idempotency-Key
+        UI->>PP: POST /api/v1/ucp/checkout-sessions<br/>{ line_items: [selected product], buyer, payment, ap2_mode: true }<br/>Headers: UCP-Agent, Idempotency-Key
         PP->>PP: Create session cs_...
+        PP->>PP: Compute totals (subtotal + 8% tax)
         PP->>PP: HMAC-SHA256 sign checkout state → checkoutSignature
-        PP-->>UI: { id: cs_..., checkoutSignature, ap2_credential_formats: ["sd-jwt"] }
+        PP-->>UI: { id: cs_..., checkoutSignature,<br/>ap2_credential_formats: ["sd-jwt"],<br/>totals: { subtotal, tax, total } }
 
         %% Step 3
         Note over UI,PP: Step 3 — Checkout Signature
@@ -51,12 +55,12 @@ sequenceDiagram
         UI->>PP: GET /api/v1/ucp/checkout-sessions/{id}/fraud-preview
         PP->>PP: Run fraud engine (is_valid=false) → score WITHOUT AP2
         PP->>PP: Run fraud engine (is_valid=true)  → score WITH AP2
-        PP-->>UI: { fraud_score_without_ap2: 0.45, fraud_score_with_ap2: 0.35 }
+        PP-->>UI: { fraud_score_without_ap2: 0.45, fraud_score_with_ap2: 0.35,<br/>reduction: 0.10 }
 
         %% Step 5
         Note over UI,PP: Step 5 — Create AP2 Mandates
-        UI->>PP: POST /api/v1/ucp/mandates/intent<br/>{ user_did, intent, max_amount }
-        PP->>DB: Store IntentMandate (is_valid=true)
+        UI->>PP: POST /api/v1/ucp/mandates/intent<br/>{ user_did, intent: product name, max_amount: price }
+        PP->>DB: Store IntentMandate (is_valid=true, signature: ucp_sig_...)
         PP-->>UI: { mandate_id: intent_ucp_... }
 
         UI->>PP: POST /api/v1/ucp/mandates/cart<br/>{ user_did, items, total_price, intent_mandate_id }
@@ -72,17 +76,20 @@ sequenceDiagram
         PP-->>UI: { ap2_extension_summary, status: ready_for_complete }
 
         %% Step 7
-        Note over UI,PP: Step 7 — Completion and Dual Verification
+        Note over UI,GP: Step 7 — Completion, Verification and Authorization
         UI->>PP: POST /api/v1/ucp/checkout-sessions/{id}/complete<br/>{ payment: { handler: ap2, modality, credential_ref } }
         PP->>PP: Read extensions["dev.ucp.shopping.ap2_mandate"]
         PP->>DB: Re-validate full intent → cart chain
-        PP->>PP: FraudEngine.calculate_fraud_score()<br/>mandate.is_valid=true → score reduced
+        PP->>PP: FraudEngine.calculate_fraud_score()<br/>mandate.is_valid=true → score reduced by ~10%
         alt fraud_score < 0.7
-            PP->>PP: NetworkRouter.route_transaction()
-            PP->>DB: Update session status → completed
-            PP->>PP: Build order { order_id, transaction_id, network, fraud_score, ap2_extension }
-            PP-->>UI: { status: completed, order: {...} }
-            UI->>User: Order Confirmed — fraud: 0.45 → 0.35 (AP2 reduced by 0.10)
+            PP->>PP: payment_network_agent: route_network() → VISA
+            PP->>PP: payment_network_agent: optimize_routing() via Gemini LLM
+            PP->>GP: Authorize sale<br/>{ amount, currency, card: 4111..., product, merchant }
+            GP-->>PP: { success, authorization_code, transaction_id, response_code }
+            PP->>DB: AuditLogger: payment_authorized
+            PP->>PP: Set session status → completed
+            PP-->>UI: { status: completed,<br/>totals: { subtotal, tax, total },<br/>order: { order_id, transaction_id, network,<br/>authorization_code, fraud_score, ap2_extension } }
+            UI->>User: Order Confirmed<br/>Fraud: 0.45 → 0.35 (AP2 reduced by 0.10)<br/>Subtotal + tax breakdown shown
         else fraud_score >= 0.7
             PP->>DB: Update session status → canceled
             PP-->>UI: { status: canceled, decline_reason, fraud_score }
@@ -96,6 +103,7 @@ sequenceDiagram
 | Step | File |
 |---|---|
 | User registration | `app/routes/users.py` |
+| Product catalog | `app/routes/ucp_checkout.py` → `list_products()` |
 | Discovery profile | `app/routes/ucp_profile.py` |
 | Session creation + checkoutSignature | `app/routes/ucp_checkout.py` → `create_checkout()` |
 | Fraud preview | `app/routes/ucp_checkout.py` → `fraud_preview()` |
@@ -104,7 +112,7 @@ sequenceDiagram
 | Mandate attachment + chain validation | `app/routes/ucp_checkout.py` → `attach_ap2_mandate()` |
 | AP2 chain validation logic | `app/ap2_extension.py` → `validate_ap2_chain()` |
 | Fraud scoring | `app/fraud_detection.py` → `FraudDetectionEngine` |
-| Network routing | `app/network_router.py` → `NetworkRouter` |
+| Payment authorization | `app/agent/payment_network_agent.py` → `run_payment_network_agent()` |
 | Frontend flow | `ap2_frontend_updated/app.js` → `runUCPWithAP2()` |
 
 ## Why AP2 Reduces Fraud Score
