@@ -9,7 +9,6 @@ import json
 from datetime import datetime, timezone
 
 from app.fraud_detection import FraudDetectionEngine
-from app.network_router import NetworkRouter
 from app.mandate_validator import MandateValidator
 from app.ap2_extension import (
     AP2_EXTENSION_KEY,
@@ -20,7 +19,6 @@ from app.ap2_extension import (
 
 router = APIRouter()
 fraud_engine = FraudDetectionEngine(threshold=0.7)
-network_router = NetworkRouter()
 mandate_validator = MandateValidator()
 
 # In-memory stores
@@ -295,15 +293,45 @@ async def complete_checkout(
             idempotency_cache[idempotency_key] = response
         return response
 
-    # Network routing
-    _, network_response = await network_router.route_transaction(transaction, mandate)
+    # Network routing — call real Global Payments via payment_network_agent
+    from app.agent.payment_network_agent import run_payment_network_agent
 
+    first_item = session["line_items"][0] if session["line_items"] else {}
+    gp_result = await run_payment_network_agent(
+        transaction_id=transaction["id"],
+        amount=session["totals"]["total"],
+        currency="USD",
+        credential_ref=mandate.get("credential_ref", "visa_token_default"),
+        merchant_id=transaction["merchant_id"],
+        product_name=first_item.get("name", "Product"),
+        product_id=first_item.get("id", "PROD001"),
+        payment_mandate_id=None,
+    )
+
+    if gp_result["status"] not in ("authorized",):
+        session["status"] = "canceled"
+        session["updated_at"] = _now()
+        auth_result = gp_result.get("authorization_result", {})
+        response = {
+            **_session_response(session),
+            "status": "canceled",
+            "decline_reason": auth_result.get("error", "Payment declined by network"),
+            "fraud_score": round(fraud_score, 3),
+            "network": gp_result.get("network"),
+        }
+        if idempotency_key:
+            idempotency_cache[idempotency_key] = response
+        return response
+
+    auth_result = gp_result["authorization_result"]
     session["status"] = "completed"
     session["updated_at"] = _now()
     session["order"] = {
         "order_id": f"ord_{uuid.uuid4().hex[:12]}",
-        "transaction_id": transaction["id"],
-        "network": network_response.get("network"),
+        "transaction_id": auth_result.get("transaction_id", transaction["id"]),
+        "network": gp_result.get("network"),
+        "authorization_code": auth_result.get("authorization_code"),
+        "processor_response": auth_result.get("processor_response"),
         "fraud_score": round(fraud_score, 3),
         "amount_charged": session["totals"]["total"],
         "currency": "USD",
