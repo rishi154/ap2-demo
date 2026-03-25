@@ -29,6 +29,53 @@ async function ucpFetch(url, options = {}) {
     return fetch(url, { ...options, headers });
 }
 
+// Update UI labels/descriptions when transport changes
+function updateTransportUI() {
+    const transport = document.getElementById('transport-selector')?.value || 'streaming';
+    const configs = {
+        'streaming': {
+            title: '🤖 AI Shopping Agent',
+            desc: 'Autonomous agent that interprets intent, searches products, compares options, and completes purchase via AP2 mandate chain.',
+            intentLabel: 'What are you looking for?',
+            budgetLabel: 'Maximum Budget ($):',
+            progressTitle: 'Agent Execution Progress',
+            howItWorks: 'AI shopping assistant interprets your intent using Gemini, searches products via the merchant agent, selects the best match, creates AP2 mandates, and authorizes via Global Payments — fully autonomous.',
+        },
+        'ucp-rest': {
+            title: '🛒 UCP REST Checkout',
+            desc: 'Direct UCP checkout session — create + complete in two REST calls. No agent product search. You select the product; the processor handles fraud scoring and Global Payments authorization.',
+            intentLabel: 'Product Name:',
+            budgetLabel: 'Price ($):',
+            progressTitle: 'UCP Checkout Progress',
+            howItWorks: 'Browser sends the product directly to the Payment Processor as a UCP checkout session. No agent interprets intent. Fraud scored, then authorized via Global Payments staging API.',
+        },
+        'ucp-a2a': {
+            title: '📨 UCP A2A Checkout',
+            desc: 'Same UCP checkout flow but messages are routed through the A2A server as typed dev.ucp.checkout.* messages before reaching the Payment Processor.',
+            intentLabel: 'Product Name:',
+            budgetLabel: 'Price ($):',
+            progressTitle: 'UCP A2A Message Progress',
+            howItWorks: 'Browser sends typed UCP messages to the A2A server, which maps them to Payment Processor REST calls. No agent product search. Global Payments authorizes the payment.',
+        },
+        'ucp-ap2': {
+            title: '🔗 UCP + AP2 Full Flow',
+            desc: 'Full 7-step UCP + AP2 mandate chain per ucp.dev spec — checkout session with AP2 mode, intent mandate, cart mandate, mandate attachment, then Global Payments authorization.',
+            intentLabel: 'Product Name:',
+            budgetLabel: 'Price ($):',
+            progressTitle: 'UCP + AP2 Flow Progress',
+            howItWorks: 'Combines UCP checkout lifecycle with AP2 mandate chain. The checkout signature binds mandates to the session. AP2 mandate reduces fraud score before Global Payments authorization.',
+        },
+    };
+    const c = configs[transport] || configs['streaming'];
+    const $ = id => document.getElementById(id);
+    if ($('flow-title'))      $('flow-title').textContent      = c.title;
+    if ($('flow-description')) $('flow-description').textContent = c.desc;
+    if ($('intent-label'))    $('intent-label').textContent    = c.intentLabel;
+    if ($('budget-label'))    $('budget-label').textContent    = c.budgetLabel;
+    if ($('progress-title'))  $('progress-title').textContent  = c.progressTitle;
+    if ($('how-it-works'))    $('how-it-works').textContent    = c.howItWorks;
+}
+
 // Route "Shop Now" to the correct transport
 async function shopNow() {
     const transport = document.getElementById('transport-selector')?.value || 'streaming';
@@ -105,7 +152,7 @@ async function runUCPCheckout() {
 
         setStep(
             stepCard('🧾', 'UCP Checkout Session', `Session ${escHtml(session.id)} — ${escHtml(session.status)}`, 'done') +
-            stepCard('⏳', 'Fraud & Payment Check', 'Completing session — running fraud score and network routing...')
+            stepCard('⏳', 'Fraud & Payment Check', 'Completing session — running fraud score and Global Payments authorization...')
         );
 
         // Step 2: Complete session
@@ -152,7 +199,9 @@ async function runUCPCheckout() {
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
-                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'VISA').toUpperCase())}</p>
+                ${order.authorization_code ? `<p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code style="color:#059669;">${escHtml(order.authorization_code)}</code></p>` : ''}
+                ${order.processor_response ? `<p style="margin-bottom:8px;"><strong>Processor Response:</strong> <code>${escHtml(order.processor_response)}</code></p>` : ''}
                 <p style="margin-bottom:8px;"><strong>Fraud Score:</strong> ${escHtml(String(order.fraud_score ?? 'N/A'))}</p>
                 <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
                     <strong>Total Charged:</strong>
@@ -511,7 +560,9 @@ async function runUCPA2A() {
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
-                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'VISA').toUpperCase())}</p>
+                ${order.authorization_code ? `<p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code style="color:#059669;">${escHtml(order.authorization_code)}</code></p>` : ''}
+                ${order.processor_response ? `<p style="margin-bottom:8px;"><strong>Processor Response:</strong> <code>${escHtml(order.processor_response)}</code></p>` : ''}
                 <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
                     <strong>Total Charged:</strong>
                     <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
