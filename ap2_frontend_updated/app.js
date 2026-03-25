@@ -631,6 +631,7 @@ async function generateSignature(data, privateKeyPem) {
 // Initialize app
 document.addEventListener('DOMContentLoaded', async function() {
     initializeTabs();
+    updateTransportUI();
     checkBackendStatus();
     loadStoredKeys();
     await updateAgentUserSelector();
