@@ -21,6 +21,23 @@ router = APIRouter()
 fraud_engine = FraudDetectionEngine(threshold=0.7)
 mandate_validator = MandateValidator()
 
+# ---------------------------------------------------------------------------
+# Static product catalog — used by UCP flows where the human selects a product
+# ---------------------------------------------------------------------------
+PRODUCT_CATALOG = [
+    {"id": "prod_001", "name": "White Running Shoes", "price": 89.99, "category": "Footwear", "merchant": "SportZone", "emoji": "👟"},
+    {"id": "prod_002", "name": "Wireless Noise-Cancelling Headphones", "price": 149.99, "category": "Electronics", "merchant": "TechHub", "emoji": "🎧"},
+    {"id": "prod_003", "name": "Stainless Steel Water Bottle", "price": 34.99, "category": "Sports", "merchant": "EcoGear", "emoji": "🍶"},
+    {"id": "prod_004", "name": "Laptop Stand — Aluminium", "price": 59.99, "category": "Accessories", "merchant": "DeskPro", "emoji": "💻"},
+    {"id": "prod_005", "name": "Organic Cotton T-Shirt", "price": 29.99, "category": "Apparel", "merchant": "GreenWear", "emoji": "👕"},
+    {"id": "prod_006", "name": "Smart Watch Fitness Tracker", "price": 199.99, "category": "Electronics", "merchant": "TechHub", "emoji": "⌚"},
+]
+
+@router.get("/products")
+async def list_products():
+    """Product catalog for UCP checkout flows."""
+    return {"products": PRODUCT_CATALOG}
+
 # In-memory stores
 checkout_sessions: Dict[str, dict] = {}
 idempotency_cache: Dict[str, dict] = {}

@@ -32,48 +32,93 @@ async function ucpFetch(url, options = {}) {
 // Update UI labels/descriptions when transport changes
 function updateTransportUI() {
     const transport = document.getElementById('transport-selector')?.value || 'streaming';
+    const isStreaming = transport === 'streaming';
     const configs = {
         'streaming': {
             title: '🤖 AI Shopping Agent',
             desc: 'Autonomous agent that interprets intent, searches products, compares options, and completes purchase via AP2 mandate chain.',
-            intentLabel: 'What are you looking for?',
-            budgetLabel: 'Maximum Budget ($):',
             progressTitle: 'Agent Execution Progress',
             howItWorks: 'AI shopping assistant interprets your intent using Gemini, searches products via the merchant agent, selects the best match, creates AP2 mandates, and authorizes via Global Payments — fully autonomous.',
         },
         'ucp-rest': {
             title: '🛒 UCP REST Checkout',
-            desc: 'Direct UCP checkout session — create + complete in two REST calls. No agent product search. You select the product; the processor handles fraud scoring and Global Payments authorization.',
-            intentLabel: 'Product Name:',
-            budgetLabel: 'Price ($):',
+            desc: 'Select a product and check out via UCP REST — create + complete in two direct calls to the Payment Processor. Fraud scored and authorized via Global Payments.',
             progressTitle: 'UCP Checkout Progress',
-            howItWorks: 'Browser sends the product directly to the Payment Processor as a UCP checkout session. No agent interprets intent. Fraud scored, then authorized via Global Payments staging API.',
+            howItWorks: 'You select the product. Browser creates a UCP checkout session with that product as a line item, then completes it. Fraud scored, then authorized via Global Payments staging API. No agent interprets intent.',
         },
         'ucp-a2a': {
             title: '📨 UCP A2A Checkout',
-            desc: 'Same UCP checkout flow but messages are routed through the A2A server as typed dev.ucp.checkout.* messages before reaching the Payment Processor.',
-            intentLabel: 'Product Name:',
-            budgetLabel: 'Price ($):',
+            desc: 'Select a product and check out via UCP A2A — same checkout flow but routed through the A2A server as typed dev.ucp.checkout.* messages.',
             progressTitle: 'UCP A2A Message Progress',
-            howItWorks: 'Browser sends typed UCP messages to the A2A server, which maps them to Payment Processor REST calls. No agent product search. Global Payments authorizes the payment.',
+            howItWorks: 'You select the product. Browser sends typed UCP messages to the A2A server, which routes them to the Payment Processor. Global Payments authorizes the payment. No agent product search.',
         },
         'ucp-ap2': {
             title: '🔗 UCP + AP2 Full Flow',
             desc: 'Full 7-step UCP + AP2 mandate chain per ucp.dev spec — checkout session with AP2 mode, intent mandate, cart mandate, mandate attachment, then Global Payments authorization.',
-            intentLabel: 'Product Name:',
-            budgetLabel: 'Price ($):',
             progressTitle: 'UCP + AP2 Flow Progress',
             howItWorks: 'Combines UCP checkout lifecycle with AP2 mandate chain. The checkout signature binds mandates to the session. AP2 mandate reduces fraud score before Global Payments authorization.',
         },
     };
     const c = configs[transport] || configs['streaming'];
     const $ = id => document.getElementById(id);
-    if ($('flow-title'))      $('flow-title').textContent      = c.title;
-    if ($('flow-description')) $('flow-description').textContent = c.desc;
-    if ($('intent-label'))    $('intent-label').textContent    = c.intentLabel;
-    if ($('budget-label'))    $('budget-label').textContent    = c.budgetLabel;
-    if ($('progress-title'))  $('progress-title').textContent  = c.progressTitle;
-    if ($('how-it-works'))    $('how-it-works').textContent    = c.howItWorks;
+    if ($('flow-title'))           $('flow-title').textContent           = c.title;
+    if ($('flow-description'))     $('flow-description').textContent     = c.desc;
+    if ($('progress-title'))       $('progress-title').textContent       = c.progressTitle;
+    if ($('how-it-works'))         $('how-it-works').textContent         = c.howItWorks;
+
+    // Toggle intent field vs. product picker
+    if ($('intent-section'))        $('intent-section').style.display        = isStreaming ? '' : 'none';
+    if ($('product-picker-section')) $('product-picker-section').style.display = isStreaming ? 'none' : '';
+
+    // Load product catalog on first switch to a UCP transport
+    if (!isStreaming) loadProductCatalog();
+}
+
+let _productsLoaded = false;
+let _selectedProduct = null;
+
+async function loadProductCatalog() {
+    if (_productsLoaded) return;
+    _productsLoaded = true;
+    const grid = document.getElementById('product-grid');
+    if (!grid) return;
+    try {
+        const resp = await fetch(`${UCP_URL}/products`);
+        const data = await resp.json();
+        grid.innerHTML = data.products.map(p => `
+            <div class="product-card" data-id="${escHtml(p.id)}" data-name="${escHtml(p.name)}" data-price="${escHtml(String(p.price))}"
+                 onclick="selectProduct(this)"
+                 style="background:white;border:2px solid #e5e7eb;border-radius:10px;padding:16px;cursor:pointer;transition:all .15s;text-align:center;">
+                <div style="font-size:40px;margin-bottom:8px;">${escHtml(p.emoji)}</div>
+                <div style="font-weight:600;font-size:14px;color:#111827;margin-bottom:4px;">${escHtml(p.name)}</div>
+                <div style="font-size:13px;color:#6b7280;margin-bottom:8px;">${escHtml(p.merchant)}</div>
+                <div style="font-size:18px;font-weight:700;color:#10b981;">$${escHtml(String(p.price))}</div>
+            </div>`).join('');
+    } catch (e) {
+        grid.innerHTML = `<p style="color:#dc2626;font-size:13px;">Failed to load products: ${escHtml(e.message)}</p>`;
+    }
+}
+
+function selectProduct(card) {
+    // Deselect all
+    document.querySelectorAll('.product-card').forEach(c => {
+        c.style.borderColor = '#e5e7eb';
+        c.style.boxShadow = '';
+    });
+    // Select this one
+    card.style.borderColor = '#3b82f6';
+    card.style.boxShadow = '0 0 0 3px rgba(59,130,246,0.2)';
+    _selectedProduct = {
+        id: card.dataset.id,
+        name: card.dataset.name,
+        price: parseFloat(card.dataset.price),
+    };
+    const bar = document.getElementById('selected-product-bar');
+    if (bar) {
+        bar.style.display = '';
+        document.getElementById('selected-product-label').textContent = _selectedProduct.name;
+        document.getElementById('selected-product-price').textContent = `$${_selectedProduct.price}`;
+    }
 }
 
 // Route "Shop Now" to the correct transport
@@ -93,14 +138,13 @@ async function shopNow() {
 // UCP REST checkout flow
 async function runUCPCheckout() {
     const userId = document.getElementById('agent-user-selector').value;
-    const intent = document.getElementById('agent-intent').value;
-    const budget = parseFloat(document.getElementById('agent-budget').value);
-
     if (!userId) { alert('Please register a user first in the Registration tab'); return; }
-    if (!intent)  { alert('Please enter shopping intent'); return; }
+    if (!_selectedProduct) { alert('Please select a product first'); return; }
 
     const userData = userKeys[userId];
     if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const { name: productName, price: productPrice, id: productId } = _selectedProduct;
 
     const progressDiv = document.getElementById('agent-progress');
     const stepsDiv    = document.getElementById('agent-steps');
@@ -132,10 +176,10 @@ async function runUCPCheckout() {
         setStep(stepCard('⏳', 'UCP Checkout Session', 'Creating session via REST transport...'));
 
         const lineItems = [{
-            id: 'item_' + Date.now(),
-            name: intent,
+            id: productId,
+            name: productName,
             quantity: 1,
-            unit_price: budget
+            unit_price: productPrice
         }];
 
         const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
@@ -205,7 +249,7 @@ async function runUCPCheckout() {
                 <p style="margin-bottom:8px;"><strong>Fraud Score:</strong> ${escHtml(String(order.fraud_score ?? 'N/A'))}</p>
                 <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? productPrice))}</span>
                 </p>
             </div>
         </div>`;
@@ -459,14 +503,13 @@ async function runUCPWithAP2() {
 // UCP A2A checkout flow
 async function runUCPA2A() {
     const userId = document.getElementById('agent-user-selector').value;
-    const intent = document.getElementById('agent-intent').value;
-    const budget = parseFloat(document.getElementById('agent-budget').value);
-
     if (!userId) { alert('Please register a user first'); return; }
-    if (!intent)  { alert('Please enter shopping intent'); return; }
+    if (!_selectedProduct) { alert('Please select a product first'); return; }
 
     const userData = userKeys[userId];
     if (!userData?.did) { alert('User not found. Please register first.'); return; }
+
+    const { name: productName, price: productPrice, id: productId } = _selectedProduct;
 
     const progressDiv = document.getElementById('agent-progress');
     const stepsDiv    = document.getElementById('agent-steps');
@@ -493,7 +536,7 @@ async function runUCPA2A() {
                 type: 'dev.ucp.checkout.create',
                 from_did: userData.did,
                 body: {
-                    line_items: [{ id: 'item_1', name: intent, quantity: 1, unit_price: budget }],
+                    line_items: [{ id: productId, name: productName, quantity: 1, unit_price: productPrice }],
                     buyer: { user_id: userId, user_did: userData.did },
                     payment: { handler: 'ap2', modality: 'human_not_present' }
                 }
@@ -565,7 +608,7 @@ async function runUCPA2A() {
                 ${order.processor_response ? `<p style="margin-bottom:8px;"><strong>Processor Response:</strong> <code>${escHtml(order.processor_response)}</code></p>` : ''}
                 <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? budget))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(order.amount_charged ?? productPrice))}</span>
                 </p>
             </div>
         </div>`;
