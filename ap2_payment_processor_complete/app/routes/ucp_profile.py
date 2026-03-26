@@ -5,50 +5,56 @@ from fastapi.responses import JSONResponse
 router = APIRouter()
 
 UCP_PROFILE = {
-    "ucp_version": "1.0",
+    # version: YYYY-MM-DD per UCP spec
+    "version": "2026-01-23",
     "name": "AP2 Payment Processor",
-    "description": "Global Payments UCP-compliant processor with AP2 mandate support",
-    "capabilities": [
-        "dev.ucp.shopping.catalog.search",
-        "dev.ucp.shopping.catalog.lookup",
-        "dev.ucp.checkout",
-        "dev.ucp.shopping.ap2_mandate",
-        "dev.ucp.identity_linking"
-    ],
-    "services": {
-        "catalog": {
-            "search_endpoint": "/api/v1/ucp/catalog/search",
-            "lookup_endpoint": "/api/v1/ucp/catalog/lookup",
-            "description": "UCP product catalog — dev.ucp.shopping.catalog.search / .lookup (draft spec)"
+
+    # capabilities: object keyed by capability name, each entry requires spec + schema URLs
+    "capabilities": {
+        "dev.ucp.shopping.checkout": {
+            "spec":   "https://ucp.dev/latest/specification/checkout/",
+            "schema": "https://ucp.dev/latest/schemas/shopping/checkout.json",
         },
+        "dev.ucp.shopping.ap2_mandate": {
+            "spec":    "https://ucp.dev/latest/specification/ucp-and-ap2/",
+            "schema":  "https://ucp.dev/latest/schemas/shopping/ap2_mandate.json",
+            "extends": "dev.ucp.shopping.checkout",
+        },
+        "dev.ucp.shopping.catalog.search": {
+            "spec":   "https://ucp.dev/draft/specification/catalog/search/",
+            "schema": "https://ucp.dev/draft/schemas/shopping/catalog/search.json",
+        },
+        "dev.ucp.shopping.catalog.lookup": {
+            "spec":   "https://ucp.dev/draft/specification/catalog/lookup/",
+            "schema": "https://ucp.dev/draft/schemas/shopping/catalog/lookup.json",
+        },
+    },
+
+    # payment_handlers: object keyed by handler id; each requires id, version, spec, schema
+    "payment_handlers": {
+        "dev.ucp.ap2": {
+            "id":      "dev.ucp.ap2",
+            "version": "2026-01-23",
+            "spec":    "https://ucp.dev/latest/specification/ucp-and-ap2/",
+            "schema":  "https://ucp.dev/latest/schemas/payment-handlers/ap2.json",
+        },
+    },
+
+    # signing_keys: JWK public keys for signature verification — empty in demo (no real keys)
+    "signing_keys": [],
+
+    "services": {
         "rest": {
             "endpoint": "/api/v1/ucp/checkout-sessions",
-            "description": "UCP REST checkout sessions"
-        },
-        "mcp": {
-            "endpoint": "http://localhost:8080",
-            "description": "MCP transport — tools for AI agents"
         },
         "a2a": {
             "endpoint": "http://localhost:9000",
-            "description": "A2A transport — DIDComm agent messaging"
-        }
-    },
-    "payment_handlers": [
-        {
-            "id": "ap2",
-            "description": "Agent Payments Protocol — cryptographic mandate chain",
-            "extension": "dev.ucp.shopping.ap2_mandate"
         },
-        {
-            "id": "google_pay",
-            "description": "Google Pay tokenized payments"
-        }
-    ],
-    "identity": {
-        "did_methods": ["did:key"],
-        "oauth_authorization_endpoint": "/ucp/identity/authorize"
-    }
+        "catalog": {
+            "search_endpoint": "/api/v1/ucp/catalog/search",
+            "lookup_endpoint": "/api/v1/ucp/catalog/lookup",
+        },
+    },
 }
 
 

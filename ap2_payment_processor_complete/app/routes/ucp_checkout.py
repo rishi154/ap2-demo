@@ -249,10 +249,48 @@ class CompleteCheckoutRequest(BaseModel):
 # Helpers                                                                       #
 # --------------------------------------------------------------------------- #
 
+_UCP_SESSION_META = {"version": "2026-01-23"}
+
+
 def _compute_totals(line_items: List[dict]) -> dict:
+    """Internal totals dict (decimal) — used for fraud engine and GP amount."""
     subtotal = sum(i.get("total", i["unit_price"] * i["quantity"]) for i in line_items)
     tax = round(subtotal * 0.08, 2)
     return {"subtotal": round(subtotal, 2), "tax": tax, "total": round(subtotal + tax, 2)}
+
+
+def _totals_array(totals_dict: dict) -> list:
+    """Convert internal totals dict to UCP spec totals array.
+    Spec requires amounts in ISO 4217 minor units (integer cents).
+    """
+    def cents(v: float) -> int:
+        return int(round(v * 100))
+    return [
+        {"type": "subtotal", "amount": cents(totals_dict["subtotal"]), "display_text": "Subtotal"},
+        {"type": "tax",      "amount": cents(totals_dict["tax"]),      "display_text": "Tax (8%)"},
+        {"type": "total",    "amount": cents(totals_dict["total"]),     "display_text": "Total"},
+    ]
+
+
+def _line_items_response(items: list) -> list:
+    """Convert internal line items to UCP spec shape.
+    Spec: { id, item: { id, title, price (cents) }, quantity, totals[] }
+    """
+    result = []
+    for item in items:
+        unit_cents = int(round(item["unit_price"] * 100))
+        item_total_cents = int(round(item.get("total", item["unit_price"] * item["quantity"]) * 100))
+        result.append({
+            "id": item["id"],
+            "item": {
+                "id": item["id"],
+                "title": item.get("name", item.get("title", "")),
+                "price": unit_cents,
+            },
+            "quantity": item["quantity"],
+            "totals": [{"type": "subtotal", "amount": item_total_cents, "display_text": "Item total"}],
+        })
+    return result
 
 
 def _now() -> str:
@@ -260,8 +298,21 @@ def _now() -> str:
 
 
 def _session_response(session: dict) -> dict:
-    """Return session without internal fields"""
-    return {k: v for k, v in session.items() if not k.startswith("_")}
+    """Return session in UCP spec format.
+    - Excludes internal (_-prefixed) fields
+    - Converts totals dict → spec array (minor units)
+    - Converts line_items → spec shape with item sub-object
+    - Adds required spec fields: currency, ucp, links
+    """
+    out = {k: v for k, v in session.items() if not k.startswith("_")}
+    out["currency"] = "USD"
+    out["ucp"] = _UCP_SESSION_META
+    out["links"] = []
+    if "totals" in out and isinstance(out["totals"], dict):
+        out["totals"] = _totals_array(out["totals"])
+    if "line_items" in out:
+        out["line_items"] = _line_items_response(session["line_items"])
+    return out
 
 
 def _is_ready_to_complete(session: dict) -> bool:
@@ -496,7 +547,8 @@ async def complete_checkout(
         "authorization_code": auth_result.get("authorization_code"),
         "processor_response": auth_result.get("processor_response"),
         "fraud_score": round(fraud_score, 3),
-        "amount_charged": session["totals"]["total"],
+        "amount_charged": session["totals"]["total"],  # decimal — internal use
+        "amount_charged_minor": int(round(session["totals"]["total"] * 100)),  # minor units
         "currency": "USD",
         "payment_handler": "ap2" if ap2_ext else req.payment.handler,
         "ap2_extension": build_extension_summary(ap2_ext) if ap2_ext else None,
