@@ -79,17 +79,18 @@ let _selectedProduct = null;
 
 async function loadProductCatalog() {
     if (_productsLoaded) return;
-    _productsLoaded = true;
     const grid = document.getElementById('product-grid');
     if (!grid) return;
     try {
         // UCP Catalog capability: dev.ucp.shopping.catalog.search
-        const resp = await fetch(`${UCP_URL}/catalog/search`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ limit: 20 })
-        });
+        const resp = await fetch(`${UCP_URL}/catalog/search?limit=20`);
+        if (!resp.ok) {
+            const errText = await resp.text();
+            throw new Error(`HTTP ${resp.status} — ${errText.slice(0, 200)}`);
+        }
         const data = await resp.json();
+        if (!Array.isArray(data.products)) throw new Error('Catalog response missing products array');
+        _productsLoaded = true;
         grid.innerHTML = data.products.map(p => `
             <div class="product-card" data-id="${escHtml(p.id)}" data-name="${escHtml(p.name)}" data-price="${escHtml(String(p.price))}"
                  onclick="selectProduct(this)"

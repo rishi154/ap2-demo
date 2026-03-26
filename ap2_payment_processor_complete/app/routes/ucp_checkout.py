@@ -36,16 +36,14 @@ PRODUCT_CATALOG = [
 _CATALOG_INDEX = {p["id"]: p for p in PRODUCT_CATALOG}
 
 
-class CatalogSearchRequest(BaseModel):
-    query: Optional[str] = None
-    category: Optional[str] = None
-    max_price: Optional[float] = None
-    min_price: Optional[float] = None
-    limit: int = 20
-
-
-@router.post("/catalog/search")
-async def catalog_search(req: CatalogSearchRequest):
+@router.get("/catalog/search")
+async def catalog_search(
+    query: Optional[str] = None,
+    category: Optional[str] = None,
+    max_price: Optional[float] = None,
+    min_price: Optional[float] = None,
+    limit: int = 20,
+):
     """UCP Catalog capability: dev.ucp.shopping.catalog.search
 
     Agents query this endpoint to discover products with real-time
@@ -53,25 +51,25 @@ async def catalog_search(req: CatalogSearchRequest):
     """
     results = list(PRODUCT_CATALOG)
 
-    if req.query:
-        q = req.query.lower()
+    if query:
+        q = query.lower()
         results = [p for p in results if q in p["name"].lower() or q in p["category"].lower() or q in p["merchant"].lower()]
 
-    if req.category:
-        results = [p for p in results if p["category"].lower() == req.category.lower()]
+    if category:
+        results = [p for p in results if p["category"].lower() == category.lower()]
 
-    if req.max_price is not None:
-        results = [p for p in results if p["price"] <= req.max_price]
+    if max_price is not None:
+        results = [p for p in results if p["price"] <= max_price]
 
-    if req.min_price is not None:
-        results = [p for p in results if p["price"] >= req.min_price]
+    if min_price is not None:
+        results = [p for p in results if p["price"] >= min_price]
 
-    results = results[:req.limit]
+    results = results[:limit]
 
     return {
         "capability": "dev.ucp.shopping.catalog.search",
-        "query": req.query,
-        "filters": {"category": req.category, "max_price": req.max_price, "min_price": req.min_price},
+        "query": query,
+        "filters": {"category": category, "max_price": max_price, "min_price": min_price},
         "total": len(results),
         "products": results,
     }
