@@ -82,8 +82,13 @@ async function loadProductCatalog() {
     const grid = document.getElementById('product-grid');
     if (!grid) return;
     try {
-        // UCP Catalog capability: dev.ucp.shopping.catalog.search
-        const resp = await fetch(`${UCP_URL}/catalog/search?limit=20`);
+        // UCP Catalog capability: dev.ucp.shopping.catalog.search (draft spec)
+        // POST with body; price amounts returned in ISO 4217 minor units (cents)
+        const resp = await fetch(`${UCP_URL}/catalog/search`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pagination: { limit: 20 } })
+        });
         if (!resp.ok) {
             const errText = await resp.text();
             throw new Error(`HTTP ${resp.status} — ${errText.slice(0, 200)}`);
@@ -91,15 +96,19 @@ async function loadProductCatalog() {
         const data = await resp.json();
         if (!Array.isArray(data.products)) throw new Error('Catalog response missing products array');
         _productsLoaded = true;
-        grid.innerHTML = data.products.map(p => `
-            <div class="product-card" data-id="${escHtml(p.id)}" data-name="${escHtml(p.name)}" data-price="${escHtml(String(p.price))}"
+        grid.innerHTML = data.products.map(p => {
+            const priceDecimal = (p.price_range?.min?.amount ?? 0) / 100;
+            const merchant = p.metadata?.merchant ?? '';
+            const emoji = p.metadata?.emoji ?? '';
+            return `<div class="product-card" data-id="${escHtml(p.id)}" data-title="${escHtml(p.title)}" data-price="${escHtml(String(priceDecimal))}"
                  onclick="selectProduct(this)"
                  style="background:white;border:2px solid #e5e7eb;border-radius:10px;padding:16px;cursor:pointer;transition:all .15s;text-align:center;">
-                <div style="font-size:40px;margin-bottom:8px;">${escHtml(p.emoji)}</div>
-                <div style="font-weight:600;font-size:14px;color:#111827;margin-bottom:4px;">${escHtml(p.name)}</div>
-                <div style="font-size:13px;color:#6b7280;margin-bottom:8px;">${escHtml(p.merchant)}</div>
-                <div style="font-size:18px;font-weight:700;color:#10b981;">$${escHtml(String(p.price))}</div>
-            </div>`).join('');
+                <div style="font-size:40px;margin-bottom:8px;">${escHtml(emoji)}</div>
+                <div style="font-weight:600;font-size:14px;color:#111827;margin-bottom:4px;">${escHtml(p.title)}</div>
+                <div style="font-size:13px;color:#6b7280;margin-bottom:8px;">${escHtml(merchant)}</div>
+                <div style="font-size:18px;font-weight:700;color:#10b981;">$${escHtml(String(priceDecimal))}</div>
+            </div>`;
+        }).join('');
     } catch (e) {
         grid.innerHTML = `<p style="color:#dc2626;font-size:13px;">Failed to load products: ${escHtml(e.message)}</p>`;
     }
@@ -116,13 +125,13 @@ function selectProduct(card) {
     card.style.boxShadow = '0 0 0 3px rgba(59,130,246,0.2)';
     _selectedProduct = {
         id: card.dataset.id,
-        name: card.dataset.name,
+        title: card.dataset.title,
         price: parseFloat(card.dataset.price),
     };
     const bar = document.getElementById('selected-product-bar');
     if (bar) {
         bar.style.display = '';
-        document.getElementById('selected-product-label').textContent = _selectedProduct.name;
+        document.getElementById('selected-product-label').textContent = _selectedProduct.title;
         document.getElementById('selected-product-price').textContent = `$${_selectedProduct.price}`;
     }
 }
@@ -318,16 +327,25 @@ async function runUCPWithAP2() {
 
     try {
         // ── Step 0: Catalog Discovery ──────────────────────────────────────
-        steps = [step('📦', 'Step 0 — Catalog Discovery', `Looking up ${escHtml(product.name)} via dev.ucp.shopping.catalog.lookup...`)];
+        steps = [step('📦', 'Step 0 — Catalog Discovery', `Looking up ${escHtml(product.title)} via dev.ucp.shopping.catalog.lookup...`)];
         render();
 
-        const lookupResp = await fetch(`${UCP_URL}/catalog/products/${encodeURIComponent(product.id)}`);
+        // POST /catalog/lookup per UCP draft spec — ids array, returns products with inputs[]
+        const lookupResp = await fetch(`${UCP_URL}/catalog/lookup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [product.id] })
+        });
         if (!lookupResp.ok) throw new Error('Catalog lookup failed for product: ' + product.id);
-        const catalogProduct = await lookupResp.json();
-        const cp = catalogProduct.product || product;
+        const lookupData = await lookupResp.json();
+        const cp = lookupData.products?.[0] || product;
+        const cpPrice = cp.price_range?.min?.amount != null ? cp.price_range.min.amount / 100 : product.price;
+        const cpTitle = cp.title || product.title;
+        const cpMerchant = cp.metadata?.merchant || '';
+        const cpEmoji = cp.metadata?.emoji || '';
 
         steps[0] = step('📦', 'Step 0 — Catalog Discovery',
-            `dev.ucp.shopping.catalog.lookup ✓\n${escHtml(cp.name)}  ${escHtml(cp.emoji || '')}  $${escHtml(String(cp.price))}  (${escHtml(cp.merchant || '')})`, 'done');
+            `dev.ucp.shopping.catalog.lookup ✓\n${escHtml(cpTitle)}  ${escHtml(cpEmoji)}  $${escHtml(String(cpPrice))}  (${escHtml(cpMerchant)})`, 'done');
         render();
 
         // ── Step 1: Discovery ──────────────────────────────────────────────
@@ -346,7 +364,7 @@ async function runUCPWithAP2() {
         steps.push(step('🛒', 'Step 2 — Session Activation', 'Creating UCP checkout session with ap2_mode=true...'));
         render();
 
-        const lineItems = [{ id: cp.id || product.id, name: cp.name, quantity: 1, unit_price: cp.price }];
+        const lineItems = [{ id: cp.id || product.id, name: cpTitle, quantity: 1, unit_price: cpPrice }];
         const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
             method: 'POST',
             body: JSON.stringify({
@@ -393,8 +411,8 @@ async function runUCPWithAP2() {
             method: 'POST',
             body: JSON.stringify({
                 user_did: userData.did,
-                intent: cp.name,
-                max_amount: cp.price
+                intent: cpTitle,
+                max_amount: cpPrice
             })
         });
         if (!intentResp.ok) throw new Error('Failed to create intent mandate');
@@ -406,9 +424,9 @@ async function runUCPWithAP2() {
             method: 'POST',
             body: JSON.stringify({
                 user_did: userData.did,
-                merchant_id: cp.merchant || 'system_merchant',
+                merchant_id: cpMerchant || 'system_merchant',
                 items: lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
-                total_price: cp.price,
+                total_price: cpPrice,
                 intent_mandate_id: intentMandateId
             })
         });
@@ -502,7 +520,7 @@ async function runUCPWithAP2() {
             </div>
 
             <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
-                <p style="margin-bottom:8px;"><strong>Product:</strong> ${escHtml(cp.name)} ${escHtml(cp.emoji || '')}</p>
+                <p style="margin-bottom:8px;"><strong>Product:</strong> ${escHtml(cpTitle)} ${escHtml(cpEmoji)}</p>
                 <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(order.order_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(order.transaction_id || 'N/A')}</code></p>
                 <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((order.network || 'visa').toUpperCase())}</p>
@@ -510,12 +528,12 @@ async function runUCPWithAP2() {
                 <p style="margin-bottom:8px;"><strong>Intent Mandate:</strong> <code style="font-size:11px;">${escHtml(intentMandateId)}</code></p>
                 <p style="margin-bottom:8px;"><strong>Cart Mandate:</strong> <code style="font-size:11px;">${escHtml(cartMandateId)}</code></p>
                 <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;margin-bottom:4px;">
-                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(completed.totals?.subtotal ?? cp.price))}</span><br>
+                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(completed.totals?.subtotal ?? cpPrice))}</span><br>
                     <span style="color:#6b7280;font-size:13px;">Tax (8%): $${escHtml(String(completed.totals?.tax ?? ''))}</span>
                 </p>
                 <p>
                     <strong>Total Charged:</strong>
-                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(completed.totals?.total ?? order.amount_charged ?? cp.price))}</span>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(completed.totals?.total ?? order.amount_charged ?? cpPrice))}</span>
                 </p>
             </div>
         </div>`;

@@ -18,8 +18,8 @@ UCP_PROFILE = {
     "services": {
         "catalog": {
             "search_endpoint": "/api/v1/ucp/catalog/search",
-            "lookup_endpoint": "/api/v1/ucp/catalog/products/{product_id}",
-            "description": "UCP product catalog — search and lookup with pricing, availability, variants"
+            "lookup_endpoint": "/api/v1/ucp/catalog/lookup",
+            "description": "UCP product catalog — dev.ucp.shopping.catalog.search / .lookup (draft spec)"
         },
         "rest": {
             "endpoint": "/api/v1/ucp/checkout-sessions",

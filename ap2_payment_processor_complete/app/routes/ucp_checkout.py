@@ -23,71 +23,165 @@ mandate_validator = MandateValidator()
 
 # ---------------------------------------------------------------------------
 # UCP Catalog — dev.ucp.shopping.catalog.search / .lookup
+# Draft spec: https://ucp.dev/draft/specification/catalog/
+# Price amounts are in ISO 4217 minor units (integer cents).
 # ---------------------------------------------------------------------------
+
+def _price(amount_decimal: float, currency: str = "USD") -> dict:
+    """Convert decimal dollar amount to UCP Price (minor units)."""
+    return {"amount": int(round(amount_decimal * 100)), "currency": currency}
+
+
+def _variant(vid: str, title: str, amount_decimal: float) -> dict:
+    return {
+        "id": vid,
+        "title": title,
+        "description": {"text": title},
+        "price": _price(amount_decimal),
+        "availability": {"available": True},
+    }
+
+
 PRODUCT_CATALOG = [
-    {"id": "prod_001", "name": "White Running Shoes", "price": 89.99, "category": "Footwear", "merchant": "SportZone", "emoji": "👟", "availability": "in_stock", "variants": ["US 8", "US 9", "US 10", "US 11"]},
-    {"id": "prod_002", "name": "Wireless Noise-Cancelling Headphones", "price": 149.99, "category": "Electronics", "merchant": "TechHub", "emoji": "🎧", "availability": "in_stock", "variants": ["Black", "White", "Silver"]},
-    {"id": "prod_003", "name": "Stainless Steel Water Bottle", "price": 34.99, "category": "Sports", "merchant": "EcoGear", "emoji": "🍶", "availability": "in_stock", "variants": ["500ml", "750ml", "1L"]},
-    {"id": "prod_004", "name": "Laptop Stand — Aluminium", "price": 59.99, "category": "Accessories", "merchant": "DeskPro", "emoji": "💻", "availability": "in_stock", "variants": ["Silver", "Space Grey"]},
-    {"id": "prod_005", "name": "Organic Cotton T-Shirt", "price": 29.99, "category": "Apparel", "merchant": "GreenWear", "emoji": "👕", "availability": "in_stock", "variants": ["XS", "S", "M", "L", "XL"]},
-    {"id": "prod_006", "name": "Smart Watch Fitness Tracker", "price": 199.99, "category": "Electronics", "merchant": "TechHub", "emoji": "⌚", "availability": "in_stock", "variants": ["Black", "Rose Gold"]},
+    {
+        "id": "prod_001",
+        "title": "White Running Shoes",
+        "description": {"text": "Lightweight running shoes for all terrains"},
+        "price_range": {"min": _price(89.99), "max": _price(89.99)},
+        "categories": ["Footwear"],
+        "variants": [_variant("prod_001_v1", "US 8", 89.99), _variant("prod_001_v2", "US 9", 89.99),
+                     _variant("prod_001_v3", "US 10", 89.99), _variant("prod_001_v4", "US 11", 89.99)],
+        "metadata": {"merchant": "SportZone", "emoji": "👟"},
+    },
+    {
+        "id": "prod_002",
+        "title": "Wireless Noise-Cancelling Headphones",
+        "description": {"text": "Premium over-ear headphones with active noise cancellation"},
+        "price_range": {"min": _price(149.99), "max": _price(149.99)},
+        "categories": ["Electronics"],
+        "variants": [_variant("prod_002_v1", "Black", 149.99), _variant("prod_002_v2", "White", 149.99),
+                     _variant("prod_002_v3", "Silver", 149.99)],
+        "metadata": {"merchant": "TechHub", "emoji": "🎧"},
+    },
+    {
+        "id": "prod_003",
+        "title": "Stainless Steel Water Bottle",
+        "description": {"text": "Insulated stainless steel bottle — keeps drinks cold 24h"},
+        "price_range": {"min": _price(34.99), "max": _price(34.99)},
+        "categories": ["Sports"],
+        "variants": [_variant("prod_003_v1", "500ml", 34.99), _variant("prod_003_v2", "750ml", 34.99),
+                     _variant("prod_003_v3", "1L", 34.99)],
+        "metadata": {"merchant": "EcoGear", "emoji": "🍶"},
+    },
+    {
+        "id": "prod_004",
+        "title": "Laptop Stand — Aluminium",
+        "description": {"text": "Adjustable aluminium laptop stand for ergonomic desk setup"},
+        "price_range": {"min": _price(59.99), "max": _price(59.99)},
+        "categories": ["Accessories"],
+        "variants": [_variant("prod_004_v1", "Silver", 59.99), _variant("prod_004_v2", "Space Grey", 59.99)],
+        "metadata": {"merchant": "DeskPro", "emoji": "💻"},
+    },
+    {
+        "id": "prod_005",
+        "title": "Organic Cotton T-Shirt",
+        "description": {"text": "100% GOTS-certified organic cotton, ethically made"},
+        "price_range": {"min": _price(29.99), "max": _price(29.99)},
+        "categories": ["Apparel"],
+        "variants": [_variant("prod_005_v1", "XS", 29.99), _variant("prod_005_v2", "S", 29.99),
+                     _variant("prod_005_v3", "M", 29.99), _variant("prod_005_v4", "L", 29.99),
+                     _variant("prod_005_v5", "XL", 29.99)],
+        "metadata": {"merchant": "GreenWear", "emoji": "👕"},
+    },
+    {
+        "id": "prod_006",
+        "title": "Smart Watch Fitness Tracker",
+        "description": {"text": "Heart rate, GPS, sleep tracking — 7-day battery life"},
+        "price_range": {"min": _price(199.99), "max": _price(199.99)},
+        "categories": ["Electronics"],
+        "variants": [_variant("prod_006_v1", "Black", 199.99), _variant("prod_006_v2", "Rose Gold", 199.99)],
+        "metadata": {"merchant": "TechHub", "emoji": "⌚"},
+    },
 ]
 
 _CATALOG_INDEX = {p["id"]: p for p in PRODUCT_CATALOG}
 
+_UCP_CATALOG_META = {"version": "2026-01-23"}
 
-@router.get("/catalog/search")
-async def catalog_search(
-    query: Optional[str] = None,
-    category: Optional[str] = None,
-    max_price: Optional[float] = None,
-    min_price: Optional[float] = None,
-    limit: int = 20,
-):
-    """UCP Catalog capability: dev.ucp.shopping.catalog.search
 
-    Agents query this endpoint to discover products with real-time
-    pricing, availability, and variants before initiating checkout.
-    """
+class _PriceFilter(BaseModel):
+    min: Optional[int] = None  # minor units
+    max: Optional[int] = None  # minor units
+
+
+class _CatalogFilters(BaseModel):
+    categories: Optional[List[str]] = None
+    price: Optional[_PriceFilter] = None
+
+
+class _CatalogPagination(BaseModel):
+    limit: int = 20
+    cursor: Optional[str] = None
+
+
+class CatalogSearchRequest(BaseModel):
+    query: Optional[str] = None
+    filters: Optional[_CatalogFilters] = None
+    pagination: Optional[_CatalogPagination] = None
+    context: Optional[Dict[str, Any]] = None
+    signals: Optional[Dict[str, Any]] = None
+
+
+class CatalogLookupRequest(BaseModel):
+    ids: List[str]
+    context: Optional[Dict[str, Any]] = None
+    signals: Optional[Dict[str, Any]] = None
+
+
+@router.post("/catalog/search")
+async def catalog_search(req: CatalogSearchRequest):
+    """UCP Catalog capability: dev.ucp.shopping.catalog.search (draft spec)"""
     results = list(PRODUCT_CATALOG)
+    pagination = req.pagination or _CatalogPagination()
 
-    if query:
-        q = query.lower()
-        results = [p for p in results if q in p["name"].lower() or q in p["category"].lower() or q in p["merchant"].lower()]
+    if req.query:
+        q = req.query.lower()
+        results = [p for p in results if q in p["title"].lower()
+                   or any(q in c.lower() for c in p["categories"])]
 
-    if category:
-        results = [p for p in results if p["category"].lower() == category.lower()]
+    if req.filters:
+        if req.filters.categories:
+            cats = [c.lower() for c in req.filters.categories]
+            results = [p for p in results if any(c.lower() in cats for c in p["categories"])]
+        if req.filters.price:
+            if req.filters.price.min is not None:
+                results = [p for p in results if p["price_range"]["min"]["amount"] >= req.filters.price.min]
+            if req.filters.price.max is not None:
+                results = [p for p in results if p["price_range"]["min"]["amount"] <= req.filters.price.max]
 
-    if max_price is not None:
-        results = [p for p in results if p["price"] <= max_price]
-
-    if min_price is not None:
-        results = [p for p in results if p["price"] >= min_price]
-
-    results = results[:limit]
+    total = len(results)
+    results = results[:pagination.limit]
 
     return {
-        "capability": "dev.ucp.shopping.catalog.search",
-        "query": query,
-        "filters": {"category": category, "max_price": max_price, "min_price": min_price},
-        "total": len(results),
+        "ucp": _UCP_CATALOG_META,
         "products": results,
+        "pagination": {"has_next_page": total > pagination.limit, "total_count": total},
+        "messages": [],
     }
 
 
-@router.get("/catalog/products/{product_id}")
-async def catalog_lookup(product_id: str):
-    """UCP Catalog capability: dev.ucp.shopping.catalog.lookup
-
-    Returns full product detail including real-time pricing,
-    availability, and variants for a specific product ID.
-    """
-    product = _CATALOG_INDEX.get(product_id)
-    if not product:
-        raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
+@router.post("/catalog/lookup")
+async def catalog_lookup(req: CatalogLookupRequest):
+    """UCP Catalog capability: dev.ucp.shopping.catalog.lookup (draft spec)"""
+    products = []
+    for id_ in req.ids:
+        product = _CATALOG_INDEX.get(id_)
+        if product:
+            products.append({**product, "inputs": [{"id": id_, "match": "exact"}]})
     return {
-        "capability": "dev.ucp.shopping.catalog.lookup",
-        "product": product,
+        "ucp": _UCP_CATALOG_META,
+        "products": products,
+        "messages": [],
     }
 
 # In-memory stores
