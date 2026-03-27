@@ -152,10 +152,10 @@ def authorize_payment(state: PaymentNetworkState) -> PaymentNetworkState:
         gp_result = global_payments.authorize_sale(
             amount=state['amount'],
             currency=state['currency'],
-            card_number="4111111111111111",  # Test card
-            exp_month="12",
-            exp_year="25",
-            cvv="123",
+            card_number=state.get('card_number', '4111111111111111'),
+            exp_month=state.get('exp_month', '12'),
+            exp_year=state.get('exp_year', '25'),
+            cvv=state.get('cvv', '123'),
             product_name=state.get('product_name', 'Product'),
             product_code=state.get('product_id', 'PROD001'),
             quantity=1,
@@ -262,7 +262,20 @@ def create_payment_network_agent():
 
 payment_network_agent = create_payment_network_agent()
 
-async def run_payment_network_agent(transaction_id: str, amount: float, currency: str, credential_ref: str, merchant_id: str, product_name: str = None, product_id: str = None, payment_mandate_id: str = None):
+async def run_payment_network_agent(
+    transaction_id: str,
+    amount: float,
+    currency: str,
+    credential_ref: str,
+    merchant_id: str,
+    product_name: str = None,
+    product_id: str = None,
+    payment_mandate_id: str = None,
+    card_number: str = None,   # from verified SD-JWT PaymentCredential
+    exp_month: str = None,
+    exp_year: str = None,
+    cvv: str = None,
+):
     initial_state = {
         "transaction_id": transaction_id,
         "amount": amount,
@@ -272,6 +285,11 @@ async def run_payment_network_agent(transaction_id: str, amount: float, currency
         "product_name": product_name or "Product",
         "product_id": product_id or "PROD001",
         "payment_mandate_id": payment_mandate_id,
+        # Card details from verified credential (fall back to test card if not provided)
+        "card_number": card_number or "4111111111111111",
+        "exp_month":   exp_month  or "12",
+        "exp_year":    exp_year   or "25",
+        "cvv":         cvv        or "123",
         "network": "",
         "endpoint": "",
         "routing_decision": {},

@@ -20,6 +20,9 @@ from typing import Tuple
 
 logger = logging.getLogger(__name__)
 
+# Checkout sessions and catalog are owned by the Merchant Server
+MERCHANT_BASE  = "http://localhost:8081/api/v1/ucp"
+# Mandate endpoints remain on the Payment Processor
 PROCESSOR_BASE = "http://localhost:8080/api/v1/ucp"
 
 UCP_MESSAGE_TYPES = {
@@ -76,8 +79,9 @@ async def route_ucp_message(message: dict) -> Tuple[bool, dict]:
 async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, headers: dict) -> dict:
     """Dispatch UCP message type to the correct processor endpoint."""
 
+    # --- Checkout operations → Merchant Server ---
     if msg_type == "dev.ucp.checkout.create":
-        resp = await client.post(f"{PROCESSOR_BASE}/checkout-sessions", json=body, headers=headers)
+        resp = await client.post(f"{MERCHANT_BASE}/checkout-sessions", json=body, headers=headers)
         resp.raise_for_status()
         return resp.json()
 
@@ -85,7 +89,7 @@ async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, header
         session_id = body.get("session_id")
         if not session_id:
             return {"error": True, "detail": "session_id required"}
-        resp = await client.get(f"{PROCESSOR_BASE}/checkout-sessions/{session_id}", headers=headers)
+        resp = await client.get(f"{MERCHANT_BASE}/checkout-sessions/{session_id}", headers=headers)
         resp.raise_for_status()
         return resp.json()
 
@@ -93,7 +97,7 @@ async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, header
         session_id = body.pop("session_id", None)
         if not session_id:
             return {"error": True, "detail": "session_id required"}
-        resp = await client.put(f"{PROCESSOR_BASE}/checkout-sessions/{session_id}", json=body, headers=headers)
+        resp = await client.put(f"{MERCHANT_BASE}/checkout-sessions/{session_id}", json=body, headers=headers)
         resp.raise_for_status()
         return resp.json()
 
@@ -102,7 +106,7 @@ async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, header
         if not session_id:
             return {"error": True, "detail": "session_id required"}
         resp = await client.put(
-            f"{PROCESSOR_BASE}/checkout-sessions/{session_id}/ap2-mandate",
+            f"{MERCHANT_BASE}/checkout-sessions/{session_id}/ap2-mandate",
             json=body,
             headers=headers
         )
@@ -114,7 +118,7 @@ async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, header
         if not session_id:
             return {"error": True, "detail": "session_id required"}
         resp = await client.post(
-            f"{PROCESSOR_BASE}/checkout-sessions/{session_id}/complete",
+            f"{MERCHANT_BASE}/checkout-sessions/{session_id}/complete",
             json=body,
             headers=headers
         )
@@ -126,7 +130,7 @@ async def _dispatch(client: httpx.AsyncClient, msg_type: str, body: dict, header
         if not session_id:
             return {"error": True, "detail": "session_id required"}
         resp = await client.post(
-            f"{PROCESSOR_BASE}/checkout-sessions/{session_id}/cancel",
+            f"{MERCHANT_BASE}/checkout-sessions/{session_id}/cancel",
             headers=headers
         )
         resp.raise_for_status()

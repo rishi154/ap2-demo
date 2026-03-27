@@ -322,24 +322,41 @@ async def list_ucp_message_types():
 @app.on_event("startup")
 async def auto_register_processor():
     """Auto-register the payment processor as a UCP-capable agent on startup"""
+    # Merchant server — owns catalog and checkout sessions
+    merchant_agent = {
+        "agent_id": "ucp_merchant",
+        "agent_type": "merchant",
+        "endpoint": "http://localhost:8081/api/v1/ucp",
+        "did": "did:key:z6MkUCPMerchant",
+        "public_key": "merchant_public_key_placeholder",
+        "capabilities": ["catalog", "checkout_sessions"],
+        "ucp_capabilities": [
+            "dev.ucp.shopping.checkout",
+            "dev.ucp.shopping.ap2_mandate",
+            "dev.ucp.shopping.catalog.search",
+            "dev.ucp.shopping.catalog.lookup",
+        ],
+        "ucp_profile_url": "http://localhost:8081/.well-known/ucp",
+        "registered_at": datetime.now(timezone.utc).isoformat(),
+        "status": "active",
+    }
+    agent_registry["ucp_merchant"] = merchant_agent
+
+    # Payment processor — owns fraud scoring and payment authorization
     processor_agent = {
         "agent_id": "ucp_payment_processor",
         "agent_type": "payment_network",
-        "endpoint": "http://localhost:8080/api/v1/ucp",
+        "endpoint": "http://localhost:8080/api/v1",
         "did": "did:key:z6MkUCPProcessor",
         "public_key": "processor_public_key_placeholder",
         "capabilities": ["payment_authorization", "fraud_detection", "network_routing"],
-        "ucp_capabilities": [
-            "dev.ucp.checkout",
-            "dev.ucp.identity_linking",
-            "dev.ucp.shopping.ap2_mandate"
-        ],
+        "ucp_capabilities": ["dev.ucp.shopping.ap2_mandate"],
         "ucp_profile_url": "http://localhost:8080/.well-known/ucp",
         "registered_at": datetime.now(timezone.utc).isoformat(),
         "status": "active",
     }
     agent_registry["ucp_payment_processor"] = processor_agent
-    logger.info("✓ Payment processor auto-registered as UCP agent")
+    logger.info("✓ Merchant server and payment processor auto-registered as UCP agents")
 
 
 if __name__ == "__main__":
