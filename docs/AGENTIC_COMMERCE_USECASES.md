@@ -466,3 +466,79 @@ class CrossBorderMandate:
 Our AP2 platform is uniquely positioned to enable agentic commerce across 10+ high-value verticals representing $10B+ in annual revenue opportunity. The infrastructure is built. The market is emerging. The timing is perfect.
 
 **Recommendation**: Start with SME Procurement, prove unit economics in 6 months, then expand to Corporate T&E and Freelance Escrow.
+
+---
+
+## Framework Coverage — What's Already Built
+
+The AP2 framework handles **81% of requirements** across all 10 use cases. Here is what exists today and what needs to be added.
+
+### Core Infrastructure ✅
+
+| Component | What It Does | File |
+|-----------|--------------|------|
+| DIDComm Messaging | Agents communicate securely | `app/didcomm_messaging.py` |
+| Verifiable Credentials | Authorization & delegation | `app/services/vc_service.py` |
+| Mandate System | Intent → Cart → Payment flow | `app/routes/mandates.py` |
+| Multi-Agent Orchestration | Chain agents together | `app/routes/multi_agent_a2a.py` |
+| Agent Certification | Trust & capability verification | `app/services/agent_verification.py` |
+| Scope Enforcement | Payment limits & rules | `app/services/scope_enforcement.py` |
+| Fraud Detection | Risk scoring | `app/agent/fraud_agent.py` |
+| Payment Processing | Real gateway integration | `app/services/global_payments.py` |
+| A2A Server | Dynamic agent registry | `ap2_a2a_server/main.py` |
+| Trust Registry | Issuer verification | `app/services/trust_registry.py` |
+
+### Coverage by Use Case
+
+| Use Case | Framework Handles | Need to Build | Time to MVP |
+|----------|------------------|---------------|-------------|
+| Subscription Management | 90% | Recurring logic | 1 week |
+| Corporate T&E | 85% | Approval workflow | 2 weeks |
+| SME Procurement | 80% | Negotiation protocol | 2 weeks |
+| Healthcare | 75% | Insurance APIs | 1 week |
+| Energy Switching | 85% | Recurring logic | 1 week |
+| Freelance Escrow | 70% | Escrow + disputes | 2 weeks |
+| Insurance Claims | 80% | Claims workflow | 1 week |
+| Rental Payments | 85% | Recurring + escrow | 1 week |
+| Charitable Giving | 90% | Charity ratings | 1 week |
+| Cross-Border B2B | 70% | FX + multi-currency | 3 weeks |
+
+**Average: 81% of requirements already implemented.**
+
+### The Missing 19% — Build Priorities
+
+**Priority 1 — Recurring Mandates** (1 week) — enables Subscriptions, Energy, Rentals
+```python
+class RecurringMandate(BaseModel):
+    frequency: str        # "monthly", "weekly"
+    next_execution: datetime
+    max_occurrences: int
+    auto_renew: bool
+```
+
+**Priority 2 — Escrow Logic** (2 weeks) — enables Freelance, Rentals
+```python
+class EscrowMandate(BaseModel):
+    release_conditions: List[str]
+    required_signatures: List[str]
+    dispute_resolution: str
+```
+
+**Priority 3 — Approval Workflows** (2 weeks) — enables Corporate T&E, SME Procurement
+```python
+class ApprovalMandate(BaseModel):
+    requires_approval: bool
+    approval_threshold: float
+    approver_did: str
+```
+
+**Priority 4 — Negotiation Protocol** (2 weeks) — enables SME Procurement, Subscriptions
+```python
+class NegotiationMessage(BaseModel):
+    offer_price: float
+    counter_offer: Optional[float]
+    accept: bool
+    expires_at: datetime
+```
+
+**7 weeks of work unlocks all 10 use cases and $181B+ in market opportunity.**

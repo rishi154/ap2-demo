@@ -19,8 +19,7 @@ All project documentation in one place. Start here.
 | File | What it covers |
 |---|---|
 | [WHY_EACH_FLOW.md](WHY_EACH_FLOW.md) | **Start here.** Real-world scenario for each flow, why it exists, relevance today. Includes Flow 4 vs Flow 5 comparison. |
-| [UCP_NARRATIVE.md](UCP_NARRATIVE.md) | Plain-language walkthrough of all 6 flows end-to-end |
-| [FLOW_NARRATIVE.md](FLOW_NARRATIVE.md) | Detailed step-by-step narrative with wire format details and known gaps |
+| [UCP_NARRATIVE.md](UCP_NARRATIVE.md) | Plain-language walkthrough of all 6 flows, step-by-step narrative with wire format details and known gaps |
 
 ---
 
@@ -52,10 +51,9 @@ All project documentation in one place. Start here.
 
 | File | What it covers |
 |---|---|
-| [AGENTIC_COMMERCE_USECASES.md](AGENTIC_COMMERCE_USECASES.md) | Use cases for agentic commerce across verticals |
+| [AGENTIC_COMMERCE_USECASES.md](AGENTIC_COMMERCE_USECASES.md) | 10 use cases with revenue potential, implementation details, and framework coverage % per use case |
 | [BUSINESS_MODEL_SUMMARY.md](BUSINESS_MODEL_SUMMARY.md) | Business model and monetisation summary |
 | [CUSTOMER_SEGMENT_ANALYSIS.md](CUSTOMER_SEGMENT_ANALYSIS.md) | Target customer segments and their payment needs |
-| [FRAMEWORK_USECASE_MAPPING.md](FRAMEWORK_USECASE_MAPPING.md) | Maps framework components to specific use cases |
 | [TOP_3_USECASES_STRATEGY.md](TOP_3_USECASES_STRATEGY.md) | The three highest-value use cases and go-to-market strategy |
 | [UNEXPLORED_DOMAIN_USECASES.md](UNEXPLORED_DOMAIN_USECASES.md) | Use cases not yet implemented — future opportunities |
 | [PITCH_REVIEW_SME_PROCUREMENT.md](PITCH_REVIEW_SME_PROCUREMENT.md) | SME procurement pitch review and feedback |
