@@ -59,7 +59,7 @@ Edit `.env` file with your settings:
 # Server Configuration
 DEBUG=true
 HOST=0.0.0.0
-PORT=8000
+PORT=8080
 
 # Database
 DATABASE_URL=sqlite:///./ap2_processor.db
@@ -160,13 +160,13 @@ INFO:     Initializing agents...
 INFO:     ✓ Agents initialized
 INFO:     ✓ Use /api/v1/users/generate-keys to register users
 INFO:     Application startup complete.
-INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
 ```
 
 ### Server is now running at:
-- **Main URL**: http://localhost:8000
-- **API Docs**: http://localhost:8000/docs
-- **Alternative Docs**: http://localhost:8000/redoc
+- **Main URL**: http://localhost:8080
+- **API Docs**: http://localhost:8080/docs
+- **Alternative Docs**: http://localhost:8080/redoc
 
 ---
 
@@ -176,10 +176,10 @@ INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
 
 Open your browser and go to:
 ```
-http://localhost:8000
+http://localhost:8080
 ```
 
-This will automatically redirect to `http://localhost:8000/index.html`
+This will automatically redirect to `http://localhost:8080/index.html`
 
 ### Option 2: Open Frontend Files Directly
 
@@ -198,7 +198,7 @@ start index.html
 
 Open browser or use curl:
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:8080/health
 ```
 
 Expected response:
@@ -212,14 +212,14 @@ Expected response:
 
 ### Test 2: API Documentation
 
-Visit: http://localhost:8000/docs
+Visit: http://localhost:8080/docs
 
 You should see interactive Swagger UI with all API endpoints.
 
 ### Test 3: Register a User
 
 **Via Frontend:**
-1. Go to http://localhost:8000
+1. Go to http://localhost:8080
 2. Click "User Registration" tab
 3. Enter user ID (e.g., "alice")
 4. Click "Generate Keys & Register"
@@ -227,7 +227,7 @@ You should see interactive Swagger UI with all API endpoints.
 
 **Via API:**
 ```bash
-curl -X POST http://localhost:8000/api/v1/users/generate-keys \
+curl -X POST http://localhost:8080/api/v1/users/generate-keys \
   -H "Content-Type: application/json" \
   -d "{\"user_id\": \"alice\"}"
 ```
@@ -323,15 +323,15 @@ set GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\service-account-key.json
 gcloud auth application-default login
 ```
 
-### Issue 3: "Port 8000 already in use"
+### Issue 3: "Port 8080 already in use"
 
 **Solution:**
 ```bash
 # Change port in .env file
-PORT=8001
+PORT=8081
 
-# Or kill process using port 8000
-netstat -ano | findstr :8000
+# Or kill process using port 8080
+netstat -ano | findstr :8080
 taskkill /PID <process_id> /F
 ```
 
@@ -379,7 +379,7 @@ dir ..\ap2_frontend_updated
 ### Run with Auto-Reload
 
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn main:app --reload --host 0.0.0.0 --port 8080
 ```
 
 ### Run with Debug Logging
@@ -416,7 +416,7 @@ pytest -v
 docker build -t ap2-processor .
 
 # Run container
-docker run -p 8000:8000 --env-file .env ap2-processor
+docker run -p 8080:8080 --env-file .env ap2-processor
 ```
 
 ### Using Docker Compose
@@ -493,7 +493,7 @@ docker-compose down
 
 For issues or questions:
 1. Check documentation files in project root
-2. Review API docs at http://localhost:8000/docs
+2. Review API docs at http://localhost:8080/docs
 3. Check backend logs for errors
 4. Verify environment variables in .env
 
@@ -507,13 +507,13 @@ cd c:\work\projects\ap2_payment_processor_complete
 pip install -r requirements.txt
 # Edit .env with your Google Cloud credentials
 python main.py
-# Open http://localhost:8000 in browser
+# Open http://localhost:8080 in browser
 ```
 
 **System is ready when you see:**
 - ✓ Database initialized
 - ✓ Agents initialized
-- ✓ Server running on http://0.0.0.0:8000
+- ✓ Server running on http://0.0.0.0:8080
 
 **You can now:**
 - Register users
