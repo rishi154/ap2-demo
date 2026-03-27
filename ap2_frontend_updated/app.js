@@ -1,7 +1,9 @@
 // Configuration
 const API_URL = 'http://localhost:8080/api/v1';
-const UCP_URL = 'http://localhost:8080/api/v1/ucp';
+const UCP_URL = 'http://localhost:8080/api/v1/ucp';   // processor — mandates only
+const MERCHANT_URL = 'http://localhost:8081/api/v1/ucp'; // merchant — catalog + sessions
 const A2A_URL = 'http://localhost:9000';
+const ISSUER_URL = 'http://localhost:8082';            // bank credential issuer
 
 // Global state
 let transactionHistory = [];
@@ -27,15 +29,239 @@ function escHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
-// UCP-compliant fetch — adds required UCP headers to every request
-async function ucpFetch(url, options = {}) {
+// Sign a raw body string with ECDSA P-256 (produces P1363 hex — backend converts to DER)
+async function signRawBody(bodyString, privateKeyPem) {
+    const keyData = privateKeyPem
+        .replace('-----BEGIN PRIVATE KEY-----', '')
+        .replace('-----END PRIVATE KEY-----', '')
+        .replace(/\s/g, '');
+    const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
+    const privateKey = await crypto.subtle.importKey(
+        'pkcs8', keyBuffer,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false, ['sign']
+    );
+    const signature = await crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        privateKey,
+        new TextEncoder().encode(bodyString)
+    );
+    return Array.from(new Uint8Array(signature))
+        .map(b => b.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+// ---------------------------------------------------------------------------
+// SD-JWT core — building and signing credentials/mandates in the browser
+// ---------------------------------------------------------------------------
+
+// Convert ArrayBuffer → base64url string
+function b64url(buffer) {
+    return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+}
+
+// base64url-encode a UTF-8 string
+function b64urlStr(str) {
+    return b64url(new TextEncoder().encode(str));
+}
+
+// SHA-256 of a string → base64url
+async function sha256B64url(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return b64url(buf);
+}
+
+// Sign the JWT signing-input (headerB64.payloadB64) → base64url P1363 signature
+async function signJWT(signingInput, privateKeyPem) {
+    const keyData = privateKeyPem
+        .replace('-----BEGIN PRIVATE KEY-----', '')
+        .replace('-----END PRIVATE KEY-----', '')
+        .replace(/\s/g, '');
+    const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
+    const privateKey = await crypto.subtle.importKey(
+        'pkcs8', keyBuffer, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
+    );
+    const sigBuf = await crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' }, privateKey, new TextEncoder().encode(signingInput)
+    );
+    return b64url(sigBuf);
+}
+
+// Convert public key PEM → JWK (EC P-256, public components only)
+// Used to embed cnf.jwk in L1 and L2 for key-confirmation delegation.
+async function pemToJWK(publicKeyPem) {
+    const keyData = publicKeyPem
+        .replace('-----BEGIN PUBLIC KEY-----', '')
+        .replace('-----END PUBLIC KEY-----', '')
+        .replace(/\s/g, '');
+    const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey(
+        'spki', keyBuffer, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']
+    );
+    const jwk = await crypto.subtle.exportKey('jwk', key);
+    return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+}
+
+// Build and sign an SD-JWT:
+//   payload         — non-disclosable claims added directly to the JWT body
+//   disclosableClaims — { name: value } — each wrapped in a salted disclosure
+//   holderDid       — becomes the iss claim
+//   privateKeyPem   — signs the JWT
+async function buildSDJWT(payload, disclosableClaims, holderDid, privateKeyPem) {
+    const disclosures = [];
+    const sdHashes = [];
+
+    for (const [name, value] of Object.entries(disclosableClaims)) {
+        const salt = crypto.randomUUID().replace(/-/g, '');
+        const dJson = JSON.stringify([salt, name, value]);
+        const dB64  = b64urlStr(dJson);
+        disclosures.push(dB64);
+        sdHashes.push(await sha256B64url(dB64));
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const fullPayload = { iss: holderDid, iat: now, ...payload, _sd: sdHashes, '_sd_alg': 'sha-256' };
+
+    const h   = b64urlStr(JSON.stringify({ alg: 'ES256', typ: 'sd+jwt' }));
+    const p   = b64urlStr(JSON.stringify(fullPayload));
+    const sig = await signJWT(`${h}.${p}`, privateKeyPem);
+
+    return `${h}.${p}.${sig}~${disclosures.join('~')}~`;
+}
+
+// Return the JWT token part (before first ~) of an SD-JWT
+function sdJwtToken(sdJwt) { return sdJwt.split('~')[0]; }
+
+// SHA-256 of the JWT token part — used as sd_hash to chain layers together
+async function sdJwtHash(sdJwt) { return sha256B64url(sdJwtToken(sdJwt)); }
+
+// ---------------------------------------------------------------------------
+// Verifiable Intent mandate builders
+// ---------------------------------------------------------------------------
+
+// L2 — Intent Mandate (user signs, references L1 via l1_sd_hash, delegates to agent via cnf.jwk)
+// In Immediate Mode the user IS the agent — same key used throughout.
+async function buildL2Mandate(userData, intent, maxAmountMinorUnits, l1SdHash) {
+    const agentJwk = await pemToJWK(userData.public_key);
+    return buildSDJWT(
+        {
+            exp:         Math.floor(Date.now() / 1000) + 86400,  // 24 hours
+            vct:         'IntentMandate',
+            l1_sd_hash:  l1SdHash,
+            cnf:         { jwk: agentJwk },    // key delegation — agent can sign L3
+        },
+        {
+            intent:      intent,
+            max_amount:  maxAmountMinorUnits,
+            currency:    'USD',
+            constraints: [
+                { type: 'amount_ceiling', value: maxAmountMinorUnits },
+                { type: 'currency',       value: 'USD'               },
+            ],
+        },
+        userData.did,
+        userData.private_key
+    );
+}
+
+// L3a — Payment Mandate (agent signs, goes to payment network via processor)
+// L3b — Checkout Mandate (agent signs, goes to merchant)
+// transaction_id is the cross-reference anchor: L3b.checkout_hash = sha256(transaction_id)
+async function buildL3Mandates(userData, sessionId, intent, amountMinorUnits, l2SdJwt) {
+    const transactionId = crypto.randomUUID();
+    const l2Hash        = await sdJwtHash(l2SdJwt);
+    const checkoutHash  = await sha256B64url(transactionId);   // cross-reference
+
+    const exp5min = Math.floor(Date.now() / 1000) + 300;
+
+    const l3a = await buildSDJWT(
+        { exp: exp5min, vct: 'PaymentMandate',  transaction_id: transactionId, l2_sd_hash: l2Hash },
+        { card_network: 'VISA', amount: amountMinorUnits, currency: 'USD' },
+        userData.did,
+        userData.private_key
+    );
+
+    const l3b = await buildSDJWT(
+        { exp: exp5min, vct: 'CheckoutMandate', checkout_hash: checkoutHash, session_id: sessionId, l2_sd_hash: l2Hash },
+        { intent: intent, amount: amountMinorUnits, currency: 'USD' },
+        userData.did,
+        userData.private_key
+    );
+
+    return { l3a, l3b, transactionId };
+}
+
+// ---------------------------------------------------------------------------
+// SD-JWT PaymentCredential helpers
+// ---------------------------------------------------------------------------
+
+// Request a PaymentCredential from the bank issuer for this user DID.
+// Passes the user's public key so the issuer can embed cnf.jwk (key confirmation).
+// Returns the full SD-JWT string (JWT + all disclosures) to be stored in userKeys.
+async function getPaymentCredential(userDid, publicKeyPem) {
+    let publicKeyJwk = null;
+    try { publicKeyJwk = await pemToJWK(publicKeyPem); } catch (_) {}
+
+    const resp = await fetch(`${ISSUER_URL}/credentials/issue`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_did: userDid, public_key_jwk: publicKeyJwk })
+    });
+    if (!resp.ok) throw new Error(`Credential issuer error: ${resp.status}`);
+    const data = await resp.json();
+    return data.sd_jwt;
+}
+
+// Build a presentation by selecting only the claims to disclose from a full SD-JWT.
+// The buyer agent never reveals more than necessary — selective disclosure.
+function createSDJWTPresentation(sdJwt, claimsToDisclose) {
+    const parts = sdJwt.split('~');
+    const jwt = parts[0];
+    const allDisclosures = parts.slice(1).filter(d => d.length > 0);
+
+    const selected = allDisclosures.filter(d => {
+        try {
+            // Decode base64url([salt, claim_name, claim_value])
+            const padded = d + '='.repeat((4 - d.length % 4) % 4);
+            const decoded = JSON.parse(atob(padded.replace(/-/g, '+').replace(/_/g, '/')));
+            return claimsToDisclose.includes(decoded[1]);
+        } catch { return false; }
+    });
+
+    return jwt + '~' + selected.join('~') + '~';
+}
+
+// Build a payment_credential presentation from the stored SD-JWT.
+// Discloses only what the merchant needs for authorization.
+function buildPaymentPresentation(userData) {
+    if (!userData?.payment_credential) return null;
+    return createSDJWTPresentation(
+        userData.payment_credential,
+        ['payment_token', 'card_number', 'exp_month', 'exp_year', 'cvv', 'card_network', 'currency']
+    );
+}
+
+// ---------------------------------------------------------------------------
+// UCP-compliant fetch — adds required UCP headers to every request.
+// Pass userData (with .did and .private_key) to enable DID-based request signing.
+async function ucpFetch(url, options = {}, userData = null) {
     const headers = {
         'Content-Type': 'application/json',
-        'UCP-Agent': 'profile=http://localhost:3000',
         'Idempotency-Key': crypto.randomUUID(),
         'Request-Id': crypto.randomUUID(),
         ...(options.headers || {})
     };
+
+    if (userData?.did) {
+        headers['UCP-Agent'] = `did="${userData.did}"`;
+        if (userData.private_key && options.body) {
+            headers['X-Signature'] = await signRawBody(options.body, userData.private_key);
+        }
+    } else {
+        headers['UCP-Agent'] = 'profile=http://localhost:3000';
+    }
+
     return fetch(url, { ...options, headers });
 }
 
@@ -68,6 +294,12 @@ function updateTransportUI() {
             progressTitle: 'UCP + AP2 Flow Progress',
             howItWorks: 'Combines UCP checkout lifecycle with AP2 mandate chain. The checkout signature binds mandates to the session. AP2 mandate reduces fraud score before Global Payments authorization.',
         },
+        'ucp-agent': {
+            title: '🤖 UCP + Agent (Autonomous VI)',
+            desc: 'Real Mastercard VI autonomous mode — user delegates to AI agent via L2 cnf.jwk, agent selects product from UCP catalog, agent signs L3a+L3b with its own key.',
+            progressTitle: 'Autonomous Agent Progress',
+            howItWorks: 'Browser builds L2 IntentMandate with the shopping agent\'s public key in cnf.jwk (true delegation). The agent then autonomously searches the real UCP catalog, picks the best product with Gemini, and signs L3a (PaymentMandate) + L3b (CheckoutMandate) using its own server-side ECDSA key. Merchant verifies L3b, Processor verifies L2+L3a+cross-reference. This is the full Mastercard Verifiable Intent autonomous flow.',
+        },
     };
     const c = configs[transport] || configs['streaming'];
     const $ = id => document.getElementById(id);
@@ -76,12 +308,15 @@ function updateTransportUI() {
     if ($('progress-title'))       $('progress-title').textContent       = c.progressTitle;
     if ($('how-it-works'))         $('how-it-works').textContent         = c.howItWorks;
 
-    // Toggle intent field vs. product picker
-    if ($('intent-section'))        $('intent-section').style.display        = isStreaming ? '' : 'none';
-    if ($('product-picker-section')) $('product-picker-section').style.display = isStreaming ? 'none' : '';
+    // Flow 5 also uses intent input (agent picks the product)
+    const usesIntentInput = isStreaming || transport === 'ucp-agent';
 
-    // Load product catalog on first switch to a UCP transport
-    if (!isStreaming) loadProductCatalog();
+    // Toggle intent field vs. product picker
+    if ($('intent-section'))        $('intent-section').style.display        = usesIntentInput ? '' : 'none';
+    if ($('product-picker-section')) $('product-picker-section').style.display = usesIntentInput ? 'none' : '';
+
+    // Load product catalog on first switch to a UCP product-picker transport
+    if (!usesIntentInput) loadProductCatalog();
 }
 
 let _productsLoaded = false;
@@ -94,7 +329,7 @@ async function loadProductCatalog() {
     try {
         // UCP Catalog capability: dev.ucp.shopping.catalog.search (draft spec)
         // POST with body; price amounts returned in ISO 4217 minor units (cents)
-        const resp = await fetch(`${UCP_URL}/catalog/search`, {
+        const resp = await fetch(`${MERCHANT_URL}/catalog/search`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ pagination: { limit: 20 } })
@@ -155,6 +390,8 @@ async function shopNow() {
         await runUCPA2A();
     } else if (transport === 'ucp-ap2') {
         await runUCPWithAP2();
+    } else if (transport === 'ucp-agent') {
+        await runUCPAutonomous();
     } else {
         await runAIAgent(); // default: streaming multi-agent
     }
@@ -207,14 +444,14 @@ async function runUCPCheckout() {
             unit_price: productPrice
         }];
 
-        const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
+        const createResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions`, {
             method: 'POST',
             body: JSON.stringify({
                 line_items: lineItems,
                 buyer: { user_id: userId, user_did: userData.did },
                 payment: { handler: 'ap2', modality: 'human_not_present' }
             })
-        });
+        }, userData);
 
         if (!createResp.ok) throw new Error('Failed to create checkout session');
         const session = await createResp.json();
@@ -224,17 +461,17 @@ async function runUCPCheckout() {
             stepCard('⏳', 'Fraud & Payment Check', 'Completing session — running fraud score and Global Payments authorization...')
         );
 
-        // Step 2: Complete session
-        const completeResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/complete`, {
+        // Step 2: Complete session — present SD-JWT PaymentCredential
+        const completeResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions/${session.id}/complete`, {
             method: 'POST',
             body: JSON.stringify({
                 payment: {
                     handler: 'ap2',
                     modality: 'human_not_present',
-                    credential_ref: 'visa_token_default'
+                    payment_credential: buildPaymentPresentation(userData)
                 }
             })
-        });
+        }, userData);
 
         const completed = await completeResp.json();
 
@@ -341,7 +578,7 @@ async function runUCPWithAP2() {
         render();
 
         // POST /catalog/lookup per UCP draft spec — ids array, returns products with inputs[]
-        const lookupResp = await fetch(`${UCP_URL}/catalog/lookup`, {
+        const lookupResp = await fetch(`${MERCHANT_URL}/catalog/lookup`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ids: [product.id] })
@@ -375,7 +612,7 @@ async function runUCPWithAP2() {
         render();
 
         const lineItems = [{ id: cp.id || product.id, name: cpTitle, quantity: 1, unit_price: cpPrice }];
-        const createResp = await ucpFetch(`${UCP_URL}/checkout-sessions`, {
+        const createResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions`, {
             method: 'POST',
             body: JSON.stringify({
                 line_items: lineItems,
@@ -383,7 +620,7 @@ async function runUCPWithAP2() {
                 payment: { handler: 'ap2', modality: 'human_not_present' },
                 ap2_mode: true
             })
-        });
+        }, userData);
         if (!createResp.ok) throw new Error('Failed to create checkout session');
         const session = await createResp.json();
 
@@ -405,62 +642,76 @@ async function runUCPWithAP2() {
         steps.push(step('🛡️', 'Step 4 — Fraud Preview', 'Calculating baseline fraud score (no AP2 mandates yet)...'));
         render();
 
-        const previewResp = await fetch(`${UCP_URL}/checkout-sessions/${session.id}/fraud-preview`);
+        const previewResp = await fetch(`${MERCHANT_URL}/checkout-sessions/${session.id}/fraud-preview`);
         const preview = await previewResp.json();
 
         steps[4] = step('🛡️', 'Step 4 — Fraud Preview',
             `Without AP2: fraud score ${escHtml(String(preview.fraud_score_without_ap2))} ${preview.would_decline_without_ap2 ? '⚠️ WOULD DECLINE' : '(would approve)'}`, 'done');
         render();
 
-        // ── Step 5: Create AP2 mandates ───────────────────────────────────
-        steps.push(step('📜', 'Step 5 — AP2 Mandates', 'Platform generates CheckoutMandate (intent) + PaymentMandate (cart)...'));
+        // ── Step 5: Create AP2 mandates — real Verifiable Intent SD-JWTs ─────
+        steps.push(step('📜', 'Step 5 — AP2 Mandates', 'Building signed L2 Intent Mandate (SD-JWT)...'));
         render();
 
-        // Intent mandate (CheckoutMandate) via UCP mandate endpoint
+        // Derive L1 sd_hash — chains L2 to the issued PaymentCredential
+        const l1SdHash = userData.payment_credential
+            ? await sdJwtHash(userData.payment_credential)
+            : 'no-credential';
+
+        // L2 — Intent Mandate: user signs, embeds cnf.jwk for agent delegation
+        const l2Mandate = await buildL2Mandate(
+            userData,
+            cpTitle,
+            Math.ceil(cpPrice * 100),   // minor units
+            l1SdHash
+        );
+
+        // Send L2 to processor — processor verifies user signature, stores SD-JWT
         const intentResp = await ucpFetch(`${UCP_URL}/mandates/intent`, {
             method: 'POST',
             body: JSON.stringify({
-                user_did: userData.did,
-                intent: cpTitle,
-                max_amount: cpPrice
+                user_did:    userData.did,
+                intent:      cpTitle,
+                max_amount:  cpPrice,
+                l2_mandate:  l2Mandate       // ← real SD-JWT (replaces fake ucp_sig_...)
             })
-        });
+        }, userData);
         if (!intentResp.ok) throw new Error('Failed to create intent mandate');
         const intentData = await intentResp.json();
         const intentMandateId = intentData.mandate_id;
 
-        // Cart mandate (PaymentMandate) via UCP mandate endpoint
+        // Cart mandate (legacy DB record — still stored for chain validation at /complete)
         const cartResp = await ucpFetch(`${UCP_URL}/mandates/cart`, {
             method: 'POST',
             body: JSON.stringify({
-                user_did: userData.did,
-                merchant_id: cpMerchant || 'system_merchant',
-                items: lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
-                total_price: cpPrice,
+                user_did:          userData.did,
+                merchant_id:       cpMerchant || 'system_merchant',
+                items:             lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
+                total_price:       cpPrice,
                 intent_mandate_id: intentMandateId
             })
-        });
+        }, userData);
         if (!cartResp.ok) throw new Error('Failed to create cart mandate');
         const cartData = await cartResp.json();
         const cartMandateId = cartData.mandate_id;
 
         steps[5] = step('📜', 'Step 5 — AP2 Mandates',
-            `CheckoutMandate (intent): ${escHtml(intentMandateId)}\nPaymentMandate (cart): ${escHtml(cartMandateId)}`, 'done');
+            `L2 Intent Mandate (SD-JWT, user-signed) → processor verified ✓\nMandate ID: ${escHtml(intentMandateId)}\nCart ID: ${escHtml(cartMandateId)}`, 'done');
         render();
 
         // ── Step 6: Attach mandates to UCP session ────────────────────────
         steps.push(step('🔗', 'Step 6 — Mandate Submission', `Attaching AP2 chain to session ${escHtml(session.id)}...`));
         render();
 
-        const attachResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/ap2-mandate`, {
+        const attachResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions/${session.id}/ap2-mandate`, {
             method: 'PUT',
             body: JSON.stringify({
                 cart_mandate_id: cartMandateId,
                 intent_mandate_id: intentMandateId,
                 modality: 'human_not_present',
-                credential_ref: 'visa_token_default'
+                credential_ref: userData?.payment_credential ? 'sd-jwt-payment-credential' : 'visa_token_default'
             })
-        });
+        }, userData);
         if (!attachResp.ok) {
             const err = await attachResp.json();
             throw new Error('Mandate attachment failed: ' + JSON.stringify(err.detail || err));
@@ -470,16 +721,34 @@ async function runUCPWithAP2() {
             `dev.ucp.shopping.ap2_mandate attached ✓\nIntent → Cart chain validated against database`, 'done');
         render();
 
-        // ── Step 7: Complete — with fraud score improvement ───────────────
-        steps.push(step('💳', 'Step 7 — Completion & Verification', 'Business verifies CheckoutMandate, processor verifies PaymentMandate...'));
+        // ── Step 7: Complete — L3a + L3b Verifiable Intent mandates ─────────
+        steps.push(step('💳', 'Step 7 — Completion & Verification', 'Building L3a (Payment) + L3b (Checkout) mandates — cross-referencing via transaction_id...'));
         render();
 
-        const completeResp = await ucpFetch(`${UCP_URL}/checkout-sessions/${session.id}/complete`, {
+        // Build paired short-lived L3 mandates (5-minute expiry)
+        const { l3a, l3b } = await buildL3Mandates(
+            userData,
+            session.id,
+            cpTitle,
+            Math.ceil(cpPrice * 100),
+            l2Mandate
+        );
+
+        // L3b → Merchant (verifies checkout_hash matches session)
+        // L3a → Merchant passes to Processor (verifies payment + cross-reference)
+        const completeResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions/${session.id}/complete`, {
             method: 'POST',
             body: JSON.stringify({
-                payment: { handler: 'ap2', modality: 'human_not_present', credential_ref: 'visa_token_default' }
+                payment: {
+                    handler:             'ap2',
+                    modality:            'human_not_present',
+                    payment_credential:  buildPaymentPresentation(userData),
+                    l2_mandate:          l2Mandate,   // chain reference
+                    l3a_mandate:         l3a,          // merchant passes to processor opaquely
+                    l3b_mandate:         l3b,          // merchant verifies checkout_hash
+                }
             })
-        });
+        }, userData);
         const completed = await completeResp.json();
 
         if (completed.status === 'canceled') {
@@ -557,6 +826,202 @@ async function runUCPWithAP2() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Flow 5 — UCP + Agent (Autonomous Verifiable Intent)
+// Browser builds L2 with agent's cnf.jwk, then hands off to the server agent
+// which autonomously selects a product, signs L3a+L3b, and completes checkout.
+// ---------------------------------------------------------------------------
+async function runUCPAutonomous() {
+    const userId = document.getElementById('agent-user-selector').value;
+    if (!userId) { alert('Please register a user first in the Registration tab'); return; }
+
+    const userData = userKeys[userId];
+    if (!userData?.did) { alert('User not found. Please register first.'); return; }
+    if (!userData?.payment_credential) { alert('No payment credential found. Please obtain one via the Credential Issuer first.'); return; }
+
+    const intent   = document.getElementById('intent-input')?.value || 'running shoes under $100';
+    const maxPrice = parseFloat(document.getElementById('budget-input')?.value || '100');
+
+    const progressDiv = document.getElementById('agent-progress');
+    const stepsDiv    = document.getElementById('agent-steps');
+    const resultDiv   = document.getElementById('agent-result');
+    const contentDiv  = document.getElementById('agent-result-content');
+
+    progressDiv.style.display = 'block';
+    resultDiv.style.display   = 'none';
+    stepsDiv.innerHTML        = '';
+
+    const phaseSteps = {};
+    function renderStep(phase, icon, label, detail, status = 'running') {
+        const border = status === 'running'
+            ? 'border:2px solid #f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.1);'
+            : status === 'completed' ? 'border-left:4px solid #10b981;'
+            : 'border-left:4px solid #dc2626;';
+        const badge = status === 'completed'
+            ? '<span style="color:#10b981;margin-left:auto;font-size:18px;">&#10003;</span>'
+            : status === 'failed' ? '<span style="color:#dc2626;margin-left:auto;">&#10007;</span>' : '';
+        phaseSteps[phase] = `<div style="background:white;padding:16px 20px;margin-bottom:10px;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08);${border}">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                <span style="font-size:24px;">${icon}</span>
+                <strong style="font-size:15px;color:#111827;">${escHtml(label)}</strong>${badge}
+            </div>
+            <div style="color:#374151;font-size:13px;line-height:1.6;white-space:pre-line;">${escHtml(detail)}</div>
+        </div>`;
+        stepsDiv.innerHTML = Object.values(phaseSteps).join('');
+    }
+
+    try {
+        // ── Preflight: fetch agent public key ────────────────────────────
+        renderStep('init', '⚙️', 'Fetching agent identity', 'Getting shopping agent DID and public key...');
+        const agentKeyResp = await fetch(`${API_URL}/agents/public-key`);
+        if (!agentKeyResp.ok) throw new Error('Cannot fetch agent public key — is the shopping agent registered?');
+        const agentKeyData = await agentKeyResp.json();
+        const agentJwk     = agentKeyData.public_key_jwk;
+        const agentDid     = agentKeyData.agent_did;
+        renderStep('init', '⚙️', 'Agent identity confirmed',
+            `Agent DID: ${agentDid.slice(0,40)}...\nKey type: EC P-256 (cnf.jwk embedded in L2 — real delegation)`, 'completed');
+
+        // ── Step 1: Build L2 with agent's key in cnf.jwk ────────────────
+        renderStep('l2', '📜', 'Building L2 IntentMandate', 'User signs L2 with agent\'s public key in cnf.jwk...');
+        const l1SdHash = userData.payment_credential ? await sdJwtHash(userData.payment_credential) : 'no-credential';
+        // Override pemToJWK: embed the agent's JWK (not the user's own) so the agent can sign L3
+        const l2Mandate = await buildSDJWT(
+            {
+                exp:        Math.floor(Date.now() / 1000) + 86400,
+                vct:        'IntentMandate',
+                l1_sd_hash: l1SdHash,
+                cnf:        { jwk: agentJwk },   // ← agent's key, not user's
+            },
+            {
+                intent:      intent,
+                max_amount:  Math.ceil(maxPrice * 100),
+                currency:    'USD',
+                constraints: [
+                    { type: 'amount_ceiling', value: Math.ceil(maxPrice * 100) },
+                    { type: 'currency',       value: 'USD' },
+                ],
+            },
+            userData.did,
+            userData.private_key
+        );
+        renderStep('l2', '📜', 'L2 IntentMandate signed',
+            `Signed by user key — cnf.jwk = agent's public key\nAgent will sign L3a+L3b (true delegation, not Immediate Mode)`, 'completed');
+
+        // ── Step 2: Register L2 on processor ────────────────────────────
+        renderStep('register', '🔏', 'Registering L2 on Processor', 'Processor verifies user signature and stores mandate...');
+        const intentResp = await ucpFetch(`${UCP_URL}/mandates/intent`, {
+            method: 'POST',
+            body: JSON.stringify({
+                user_did:   userData.did,
+                intent:     intent,
+                max_amount: maxPrice,
+                l2_mandate: l2Mandate,
+            })
+        }, userData);
+        if (!intentResp.ok) throw new Error('Intent mandate registration failed: ' + (await intentResp.text()).slice(0, 200));
+        const intentData      = await intentResp.json();
+        const intentMandateId = intentData.mandate_id;
+        renderStep('register', '🔏', 'L2 registered on Processor',
+            `Mandate ID: ${intentMandateId}\nProcessor verified user signature ✓  l2_verified: ${intentData.l2_verified}`, 'completed');
+
+        // ── Step 3–6: Hand off to autonomous agent (streaming) ──────────
+        renderStep('agent', '🤖', 'Agent running autonomously',
+            'Searching UCP catalog → AI selection → UCP session → signing L3a+L3b → completing checkout...');
+
+        const streamResp = await fetch(`${API_URL}/agents/ucp-autonomous-stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                user_did:          userData.did,
+                intent:            intent,
+                max_price:         maxPrice,
+                l2_mandate:        l2Mandate,
+                intent_mandate_id: intentMandateId,
+                payment_credential: buildPaymentPresentation(userData),
+            })
+        });
+
+        if (!streamResp.ok) throw new Error(`Agent stream error: ${streamResp.status}`);
+
+        const reader  = streamResp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer    = '';
+        let finalResult = null;
+
+        const phaseIcons = {
+            init:     '⚙️', catalog: '📦', select: '🧠',
+            session:  '🛒', attach:  '🔗', mandates: '✍️',
+            complete: '💳', done:    '🎉', error:    '❌',
+        };
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            for (const line of lines) {
+                if (!line.startsWith('data:')) continue;
+                const evt = JSON.parse(line.slice(5).trim());
+                const icon = phaseIcons[evt.phase] || '⏳';
+                const status = evt.status === 'completed' || evt.status === 'success' ? 'completed'
+                             : evt.status === 'failed' ? 'failed' : 'running';
+                renderStep('agent_' + evt.phase, icon, evt.phase.charAt(0).toUpperCase() + evt.phase.slice(1),
+                           evt.message, status);
+                if (evt.phase === 'done' && evt.result) finalResult = evt.result;
+                if (evt.phase === 'error') throw new Error(evt.message);
+            }
+        }
+
+        if (!finalResult) throw new Error('Agent did not return a result');
+
+        // ── Result ───────────────────────────────────────────────────────
+        resultDiv.style.display = 'block';
+        contentDiv.innerHTML = `<div style="text-align:center;padding:30px;">
+            <div style="font-size:64px;margin-bottom:16px;">&#9989;</div>
+            <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
+            <div style="display:inline-block;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:20px;">
+                UCP + Agent &nbsp;·&nbsp; Mastercard VI Autonomous Mode
+            </div>
+
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:16px;max-width:480px;margin:0 auto 20px;text-align:left;">
+                <div style="font-size:12px;font-weight:700;color:#065f46;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">VI Chain Verified</div>
+                <div style="font-size:13px;color:#374151;line-height:1.8;">
+                    <div>🔑 L2 — User signed, <strong>agent key in cnf.jwk</strong></div>
+                    <div>✍️ L3a — PaymentMandate signed by <strong>agent's own key</strong></div>
+                    <div>✍️ L3b — CheckoutMandate signed by <strong>agent's own key</strong></div>
+                    <div>🔗 Cross-reference — sha256(transaction_id) == checkout_hash ✓</div>
+                </div>
+            </div>
+
+            <div style="background:#f9fafb;padding:20px;border-radius:8px;text-align:left;max-width:480px;margin:0 auto;">
+                <p style="margin-bottom:8px;"><strong>Product:</strong> ${escHtml(finalResult.product || 'N/A')}</p>
+                <p style="margin-bottom:8px;"><strong>Order ID:</strong> <code>${escHtml(finalResult.order_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Transaction ID:</strong> <code>${escHtml(finalResult.transaction_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Network:</strong> ${escHtml((finalResult.network || 'VISA').toUpperCase())}</p>
+                <p style="margin-bottom:8px;"><strong>Auth Code:</strong> <code style="color:#059669;">${escHtml(finalResult.authorization_code || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Fraud Score:</strong> ${escHtml(String(finalResult.fraud_score ?? 'N/A'))}</p>
+                <p style="margin-bottom:8px;"><strong>Intent Mandate:</strong> <code style="font-size:11px;">${escHtml(finalResult.intent_mandate_id || 'N/A')}</code></p>
+                <p style="margin-bottom:8px;"><strong>Agent DID:</strong> <code style="font-size:11px;">${escHtml((finalResult.agent_did || '').slice(0, 40))}...</code></p>
+                <p style="border-top:2px solid #e5e7eb;padding-top:12px;margin-top:12px;">
+                    <span style="color:#6b7280;font-size:13px;">Subtotal: $${escHtml(String(ucpTotal(finalResult.totals, 'subtotal', finalResult.price)))}</span><br>
+                    <span style="color:#6b7280;font-size:13px;">Tax (8%): $${escHtml(String(ucpTotal(finalResult.totals, 'tax', '')))}</span>
+                </p>
+                <p>
+                    <strong>Total Charged:</strong>
+                    <span style="font-size:24px;color:#10b981;font-weight:700;margin-left:8px;">$${escHtml(String(ucpTotal(finalResult.totals, 'total', finalResult.price)))}</span>
+                </p>
+            </div>
+        </div>`;
+
+    } catch (err) {
+        resultDiv.style.display = 'none';
+        stepsDiv.innerHTML += `<div style="background:#fef2f2;padding:16px;border-radius:8px;border-left:4px solid #dc2626;margin-top:8px;">
+            <strong style="color:#dc2626;">Error:</strong> <span style="color:#991b1b;">${escHtml(err.message)}</span>
+        </div>`;
+    }
+}
+
 // UCP A2A checkout flow
 async function runUCPA2A() {
     const userId = document.getElementById('agent-user-selector').value;
@@ -630,7 +1095,7 @@ async function runUCPA2A() {
                 from_did: userData.did,
                 body: {
                     session_id: session.id,
-                    payment: { handler: 'ap2', modality: 'human_not_present', credential_ref: 'visa_token_default' }
+                    payment: { handler: 'ap2', modality: 'human_not_present', payment_credential: buildPaymentPresentation(userData) }
                 }
             })
         });
@@ -1321,21 +1786,32 @@ async function registerNewUser() {
         const result = await response.json();
         
         if (response.ok) {
-            // Store keys with DID in memory and localStorage
+            // Fetch a PaymentCredential from the bank issuer (SD-JWT)
+            let paymentCredential = null;
+            let credentialNote = '<span style="color:#6b7280;font-size:12px;">⚠ Credential issuer unavailable — will use fallback</span>';
+            try {
+                paymentCredential = await getPaymentCredential(result.did, result.public_key);
+                credentialNote = '<span style="color:#059669;font-size:12px;">✓ SD-JWT PaymentCredential issued by bank</span>';
+            } catch (e) {
+                console.warn('Could not fetch PaymentCredential:', e.message);
+            }
+
+            // Store keys with DID and payment credential in memory and localStorage
             userKeys[userId] = {
                 did: result.did,
                 user_id: result.user_id,
                 private_key: result.private_key,
                 public_key: result.public_key,
-                did_document: result.did_document
+                did_document: result.did_document,
+                payment_credential: paymentCredential
             };
             saveKeys();
             updateAgentUserSelector(); // Refresh agent selector
             loadRegisteredEntities(); // Refresh entities list
-            
+
             // Extract short DID for display
             const shortDid = result.did.split(':')[2].slice(-12);
-            
+
             resultDiv.innerHTML = `
                 <div style="background: #d1fae5; padding: 15px; border-radius: 5px; margin-top: 10px;">
                     <p style="color: #065f46; font-weight: bold;">✓ User registered with DID!</p>
@@ -1344,7 +1820,8 @@ async function registerNewUser() {
                         <strong>DID:</strong> <code style="background: white; padding: 2px 6px; border-radius: 3px; font-size: 10px;">...${shortDid}</code>
                         <span style="color: #059669; margin-left: 8px;">✓ Decentralized Identity</span>
                     </p>
-                    <p style="color: #065f46; font-size: 12px; margin-top: 8px;">Keys and DID stored securely in browser. You can now use this user in transactions.</p>
+                    <p style="margin-top: 6px;">${credentialNote}</p>
+                    <p style="color: #065f46; font-size: 12px; margin-top: 8px;">Keys, DID, and payment credential stored securely in browser. You can now use this user in transactions.</p>
                     <details style="margin-top: 10px;">
                         <summary style="cursor: pointer; color: #065f46; font-weight: 600;">View Full DID & Keys (Keep Private Key Secret!)</summary>
                         <div style="background: white; padding: 10px; margin-top: 5px; border-radius: 4px;">

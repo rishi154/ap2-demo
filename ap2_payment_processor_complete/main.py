@@ -12,8 +12,10 @@ from app.routes import (
     merchants, agents, mandates,
     credentials, a2a_agents, multi_agent_a2a, multi_agent_stream,
     did_resolver, verifiable_credentials, audit, vc_delegation,
-    entity_credentials, agent_marketplace, ucp_profile, ucp_checkout
+    entity_credentials, agent_marketplace, ucp_profile, ucp_checkout,
+    autonomous_agent,
 )
+from app.agent.agent_public_key import router as agent_public_key_router
 from app.startup import initialize_database, initialize_agents, register_with_a2a
 
 logging.basicConfig(level=logging.INFO)
@@ -73,6 +75,8 @@ async def shutdown_event():
 
 app.include_router(ucp_profile.router, tags=["ucp-discovery"])
 app.include_router(ucp_checkout.router, prefix="/api/v1/ucp", tags=["ucp-checkout"])
+app.include_router(autonomous_agent.router, prefix="/api/v1", tags=["ucp-autonomous"])
+app.include_router(agent_public_key_router, prefix="/api/v1", tags=["ucp-autonomous"])
 
 @app.get("/health")
 async def health_check():
