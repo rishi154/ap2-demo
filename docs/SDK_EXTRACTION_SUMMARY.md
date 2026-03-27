@@ -86,12 +86,7 @@ Expected output:
 - Payment mandate creation
 - Mandate chain validation
 
-## What's NOT Included (25% - Coming Soon)
-
-### ⏳ Messaging (v0.2.0)
-- DIDComm v2 messaging
-- A2A client/server
-- Agent discovery
+## What's NOT Included
 
 ### ⏳ Orchestration (v0.2.0)
 - Agent base classes
@@ -196,10 +191,9 @@ docker run sme-procurement
 - Identity (DIDs, VCs)
 - Security (Crypto, Scope, Trust)
 - Mandates (Intent, Cart, Payment)
+- Messaging (DIDComm v2, A2A client)
 
-### v0.2.0 (Next 4 weeks)
-- DIDComm v2 messaging
-- A2A client and server
+### v0.2.0 (Next)
 - Agent base classes
 - Workflow orchestration
 

@@ -336,7 +336,7 @@ TRUSTED_AUTHORITIES = {
 **Who generates it?**
 - User creates (agent facilitates)
 - User signs with their private key
-- File: `app/agent/langgraph_agent.py → create_intent_mandate()`
+- File: `app/agent/langgraph_agent.py → verify_intent_mandate()` (verifies existing mandate; mandate created via `POST /api/v1/mandates/intent`)
 
 **Who consumes it?**
 - Shopping agent: Uses to guide shopping
@@ -448,7 +448,7 @@ TRUSTED_AUTHORITIES = {
 
 **Who generates it?**
 - Shopping agent creates after cart accepted
-- File: `app/agent/langgraph_agent.py → create_payment_mandate()`
+- File: `app/agent/langgraph_agent.py → authorize_payment()` (node 6 in the shopping agent workflow)
 
 **Who consumes it?**
 - Payment network: Routes payment
@@ -636,7 +636,7 @@ nonce = secrets.token_hex(16)  # 32 character hex string
 
 **Who generates it?**
 - Payment processor after successful payment
-- File: `app/agent/langgraph_agent.py → process_payment()`
+- File: `app/agent/langgraph_agent.py → complete_transaction()` (node 7 in the shopping agent workflow)
 
 **Who consumes it?**
 - User: Receipt/confirmation
