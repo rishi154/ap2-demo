@@ -174,7 +174,8 @@ async def ucp_autonomous_stream(req: AutonomousRequest):
                     },
                     headers={
                         "Content-Type":   "application/json",
-                        "UCP-Agent":      f'did="{req.user_did}"',
+                        # Agent DID — not user DID — so merchant verifies L3b against agent's key
+                        "UCP-Agent":      f'did="{agent_did}"',
                         "Idempotency-Key": f"auto-{product_id}-{req.user_did[:8]}",
                         "Request-Id":      f"flow5-sess-{product_id}",
                     }
@@ -187,7 +188,7 @@ async def ucp_autonomous_stream(req: AutonomousRequest):
             session_id = session["id"]
 
             yield sse("session", "completed",
-                      f"✓ Session {session_id} — AP2 mode active",
+                      f"✓ Session {session_id} — mandate binding enabled",
                       session_id=session_id)
             await asyncio.sleep(0.05)
 
@@ -293,6 +294,11 @@ async def ucp_autonomous_stream(req: AutonomousRequest):
                         "UCP-Agent":    f'did="{req.user_did}"',
                     }
                 )
+
+            if not complete_resp.is_success:
+                err = complete_resp.text[:300]
+                yield sse("complete", "failed", f"Session complete failed ({complete_resp.status_code}): {err}")
+                return
 
             completed = complete_resp.json()
 

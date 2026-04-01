@@ -226,7 +226,7 @@ async def fraud_preview(session_id: str):
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
-                f"{PROCESSOR_URL}/api/v1/payments/fraud-preview",
+                f"{PROCESSOR_URL}/api/v1/ucp/payments/fraud-preview",
                 json={
                     "user_id": user_id,
                     "amount": amount,
@@ -397,7 +397,7 @@ async def complete_checkout(
     try:
         async with httpx.AsyncClient(timeout=90.0) as client:
             resp = await client.post(
-                f"{PROCESSOR_URL}/api/v1/payments/authorize",
+                f"{PROCESSOR_URL}/api/v1/ucp/payments/authorize",
                 json=authorize_payload,
             )
             auth_result = resp.json()

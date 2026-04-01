@@ -37,7 +37,7 @@ This is **every online checkout that exists today** — Amazon, Shopify, any e-c
 site. The only difference is the wire format follows the UCP spec: typed session objects,
 minor-unit prices, SD-JWT payment credentials instead of raw card numbers in the request body.
 
-**Why it exists:** The UCP spec is Mastercard's attempt to standardise checkout across
+**Why it exists:** UCP is Google's specification to standardise checkout across
 all payment handlers. Today every merchant implements checkout differently. UCP means a
 single browser flow works with any merchant who adopts it.
 

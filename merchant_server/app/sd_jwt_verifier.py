@@ -260,8 +260,24 @@ async def verify_payment_credential(
         return True, disclosed_claims
 
     except InvalidSignature:
-        logger.warning("[SD-JWT] ✗ Issuer signature verification failed")
-        return False, {"error": "Invalid issuer signature — credential not trusted"}
+        # Key may be stale (issuer restarted) — bust cache and retry once inline
+        global _cached_issuer_public_key, _cached_issuer_did
+        if _cached_issuer_public_key is not None:
+            logger.warning("[SD-JWT] Signature mismatch — busting issuer key cache and retrying once")
+            _cached_issuer_public_key = None
+            _cached_issuer_did = None
+            try:
+                fresh_key, _ = await _get_issuer_public_key()
+                signing_input = f"{header_b64}.{payload_b64}".encode()
+                sig_bytes2 = _b64url_decode(sig_b64)
+                der_sig2   = _p1363_to_der(sig_bytes2)
+                fresh_key.verify(der_sig2, signing_input, ec.ECDSA(hashes.SHA256()))
+            except InvalidSignature:
+                logger.warning("[SD-JWT] ✗ Issuer signature still invalid after key refresh")
+                return False, {"error": "Invalid issuer signature — credential not trusted"}
+        else:
+            logger.warning("[SD-JWT] ✗ Issuer signature verification failed")
+            return False, {"error": "Invalid issuer signature — credential not trusted"}
     except httpx.RequestError as e:
         logger.error(f"[SD-JWT] ✗ Cannot reach credential issuer: {e}")
         return False, {"error": "Credential issuer unreachable — cannot verify"}

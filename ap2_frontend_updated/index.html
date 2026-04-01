@@ -56,6 +56,10 @@
                     <h3 id="flow-title">🤖 AI Shopping Agent</h3>
                     <p id="flow-description">Autonomous agent that interprets intent, searches products, compares options, and completes purchase</p>
 
+                    <div style="display: flex; gap: 28px; align-items: flex-start; margin-top: 4px;">
+                    <!-- LEFT COLUMN -->
+                    <div style="flex: 1; min-width: 0;">
+
                     <!-- Agent Execution Form -->
                     <div class="flow-section" style="background: #f0f9ff; border-left: 4px solid #3b82f6; margin-top: 20px; padding: 24px;">
                         <h4 style="margin-bottom: 20px;">🛒 Start Shopping</h4>
@@ -88,11 +92,15 @@
 
                         <label style="display: block; margin-bottom: 8px; margin-top: 20px; font-weight: 600; color: #374151;">Transport:</label>
                         <select id="transport-selector" onchange="updateTransportUI()" style="width: 100%; max-width: 300px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px;">
-                            <option value="streaming">Streaming Multi-Agent (default)</option>
-                            <option value="ucp-rest">UCP REST (dev.ucp.checkout)</option>
-                            <option value="ucp-a2a">UCP A2A (dev.ucp.checkout via A2A)</option>
-                            <option value="ucp-ap2">UCP + AP2 (full mandate chain)</option>
-                            <option value="ucp-agent">UCP + Agent (autonomous VI)</option>
+                            <optgroup label="🤖 Autonomous (AI picks the product)">
+                                <option value="streaming">Flow 1 — Streaming Multi-Agent</option>
+                                <option value="ucp-agent">Flow 5 — UCP + Agent (Autonomous VI)</option>
+                            </optgroup>
+                            <optgroup label="👤 Human-driven (you pick the product)">
+                                <option value="ucp-rest">Flow 2 — UCP REST</option>
+                                <option value="ucp-a2a">Flow 3 — UCP A2A</option>
+                                <option value="ucp-ap2">Flow 4 — UCP + AP2 (Immediate Mode)</option>
+                            </optgroup>
                         </select>
 
                         <button onclick="shopNow()" class="btn btn-primary" style="margin-top: 24px; padding: 12px 24px; font-size: 15px; background: #3b82f6;">
@@ -116,14 +124,17 @@
                         </div>
                     </div>
 
-                    <!-- How It Works -->
-                    <div class="flow-section" style="background: #f3f4f6; border-left: 4px solid #6b7280; margin-top: 20px;">
-                        <h4>💡 How It Works</h4>
-                        <p id="how-it-works" style="margin-top: 10px; line-height: 1.8; color: #374151;">
-                            Our AI shopping assistant understands your needs, searches for the best products within your budget,
-                            verifies security, and completes your purchase automatically - all in seconds.
-                        </p>
+                    </div><!-- end left column -->
+
+                    <!-- RIGHT COLUMN: How It Works -->
+                    <div style="width: 300px; flex-shrink: 0;">
+                        <div class="flow-section" style="background: #f3f4f6; border-left: 4px solid #6b7280; position: sticky; top: 20px;">
+                            <h4>💡 How It Works</h4>
+                            <ol id="how-it-works" style="margin-top: 12px; padding-left: 20px; color: #374151; line-height: 1.7; font-size: 13px;"></ol>
+                        </div>
                     </div>
+
+                    </div><!-- end flex wrapper -->
                 </div>
             </section>
 
@@ -312,7 +323,7 @@
         </footer>
     </div>
 
-    <script src="app.js"></script>
+    <script src="app.js?v=2"></script>
     <script src="app_a2a.js"></script>
 </body>
 </html>

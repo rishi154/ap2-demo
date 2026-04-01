@@ -19,6 +19,7 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import secrets
 import time
 import uvicorn
@@ -166,11 +167,32 @@ async def health():
 # Startup
 # ---------------------------------------------------------------------------
 
+KEY_FILE = "issuer_key.pem"
+
+
+def _load_or_generate_key() -> ec.EllipticCurvePrivateKey:
+    """Load the issuer key from disk, or generate and persist a new one."""
+    if os.path.exists(KEY_FILE):
+        with open(KEY_FILE, "rb") as f:
+            key = serialization.load_pem_private_key(f.read(), password=None)
+        logger.info(f"🏦 Loaded existing issuer key from {KEY_FILE}")
+        return key
+    key = ec.generate_private_key(ec.SECP256R1())
+    with open(KEY_FILE, "wb") as f:
+        f.write(key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ))
+    logger.info(f"🏦 Generated new issuer key — saved to {KEY_FILE}")
+    return key
+
+
 @app.on_event("startup")
 async def startup():
     global _issuer_private_key, _issuer_public_key, ISSUER_DID
 
-    _issuer_private_key = ec.generate_private_key(ec.SECP256R1())
+    _issuer_private_key = _load_or_generate_key()
     _issuer_public_key  = _issuer_private_key.public_key()
 
     # Derive did:key from public key (same approach as user DIDs)

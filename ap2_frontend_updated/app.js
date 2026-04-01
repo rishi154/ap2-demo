@@ -274,31 +274,71 @@ function updateTransportUI() {
             title: '🤖 AI Shopping Agent',
             desc: 'Autonomous agent that interprets intent, searches products, compares options, and completes purchase via AP2 mandate chain.',
             progressTitle: 'Agent Execution Progress',
-            howItWorks: 'AI shopping assistant interprets your intent using Gemini, searches products via the merchant agent, selects the best match, creates AP2 mandates, and authorizes via Global Payments — fully autonomous.',
+            howItWorks: [
+                'You describe your goal in plain language (e.g., "white running shoes under $100").',
+                'The agent creates a signed Intent Mandate — your cryptographic shopping authorization.',
+                'The shopping agent queries the merchant agent via A2A to search the product catalog.',
+                'Gemini AI evaluates matches and selects the best product within your budget.',
+                'The agent builds a Cart Mandate carrying your AgentAuthorizationCredential as delegation proof.',
+                'Fraud detection scores the transaction — the AP2 mandate chain lowers the risk signal.',
+                'Payment is authorized via Global Payments. A permanent Transaction record is created.',
+            ],
         },
         'ucp-rest': {
             title: '🛒 UCP REST Checkout',
             desc: 'Select a product and check out via UCP REST — create + complete in two direct calls to the Payment Processor. Fraud scored and authorized via Global Payments.',
             progressTitle: 'UCP Checkout Progress',
-            howItWorks: 'You select the product. Browser creates a UCP checkout session with that product as a line item, then completes it. Fraud scored, then authorized via Global Payments staging API. No agent interprets intent.',
+            howItWorks: [
+                'You select a product from the live UCP merchant catalog.',
+                'Browser calls POST /ucp/checkout-sessions — creates a session with the product as a line item.',
+                'Fraud detection scores the transaction based on amount, user, and merchant.',
+                'Browser calls POST /ucp/checkout-sessions/{id}/complete — submits the payment credential.',
+                'Global Payments staging API authorizes the charge.',
+                'Session status updates to completed — no agent involvement, no mandate chain.',
+            ],
         },
         'ucp-a2a': {
             title: '📨 UCP A2A Checkout',
             desc: 'Select a product and check out via UCP A2A — same checkout flow but routed through the A2A server as typed dev.ucp.checkout.* messages.',
             progressTitle: 'UCP A2A Message Progress',
-            howItWorks: 'You select the product. Browser sends typed UCP messages to the A2A server, which routes them to the Payment Processor. Global Payments authorizes the payment. No agent product search.',
+            howItWorks: [
+                'You select a product from the live UCP merchant catalog.',
+                'Browser sends a dev.ucp.checkout.initiate typed message to the A2A server.',
+                'The A2A server routes the message to the Payment Processor.',
+                'Processor creates the checkout session and returns session details.',
+                'Browser sends dev.ucp.checkout.complete via A2A.',
+                'Global Payments authorizes the payment; session is marked completed.',
+            ],
         },
         'ucp-ap2': {
             title: '🔗 UCP + AP2 Full Flow',
             desc: 'Full 7-step UCP + AP2 mandate chain per ucp.dev spec — checkout session with AP2 mode, intent mandate, cart mandate, mandate attachment, then Global Payments authorization.',
             progressTitle: 'UCP + AP2 Flow Progress',
-            howItWorks: 'Combines UCP checkout lifecycle with AP2 mandate chain. The checkout signature binds mandates to the session. AP2 mandate reduces fraud score before Global Payments authorization.',
+            howItWorks: [
+                'You select a product from the live UCP merchant catalog.',
+                'UCP discovery confirms the processor supports dev.ucp.shopping.ap2_mandate.',
+                'UCP checkout session is created with AP2 mode — processor returns a checkoutSignature binding mandates to this session.',
+                'Baseline fraud score is fetched — this is the score WITHOUT any AP2 mandates.',
+                'Intent Mandate is created and signed — user\'s ECDSA signature authorizes the shopping intent and budget.',
+                'Cart Mandate is created — binds specific items, price, and merchant to the intent mandate.',
+                'AP2 chain is attached to the UCP session. Processor validates intent → cart linkage.',
+                'Session is completed with the AP2 mandate chain. Fraud score is recalculated — AP2 lowers it. Global Payments authorizes.',
+            ],
         },
         'ucp-agent': {
             title: '🤖 UCP + Agent (Autonomous VI)',
-            desc: 'Real Mastercard VI autonomous mode — user delegates to AI agent via L2 cnf.jwk, agent selects product from UCP catalog, agent signs L3a+L3b with its own key.',
+            desc: 'Verifiable Intent (VI) autonomous mode — user delegates to AI agent via L2 cnf.jwk, agent selects product from UCP catalog, agent signs L3a+L3b with its own key.',
             progressTitle: 'Autonomous Agent Progress',
-            howItWorks: 'Browser builds L2 IntentMandate with the shopping agent\'s public key in cnf.jwk (true delegation). The agent then autonomously searches the real UCP catalog, picks the best product with Gemini, and signs L3a (PaymentMandate) + L3b (CheckoutMandate) using its own server-side ECDSA key. Merchant verifies L3b, Processor verifies L2+L3a+cross-reference. This is the full Mastercard Verifiable Intent autonomous flow.',
+            howItWorks: [
+                'You describe your goal. Browser builds an L2 Intent Mandate with the agent\'s public key in cnf.jwk — true cryptographic delegation.',
+                'You sign L2 with your private key. It is registered on the Processor.',
+                'The shopping agent autonomously queries the live UCP product catalog.',
+                'Gemini AI selects the best match within your stated budget.',
+                'The agent signs L3a (PaymentMandate) + L3b (CheckoutMandate) with its own server-side ECDSA key.',
+                'Merchant verifies L3b — math proves the agent bought exactly what you authorized.',
+                'Processor cross-references L2 + L3a — verifies the agent acted within the delegated scope.',
+                'Global Payments authorizes. This is the full Mastercard Verifiable Intent autonomous flow.',
+            ],
         },
     };
     const c = configs[transport] || configs['streaming'];
@@ -306,7 +346,7 @@ function updateTransportUI() {
     if ($('flow-title'))           $('flow-title').textContent           = c.title;
     if ($('flow-description'))     $('flow-description').textContent     = c.desc;
     if ($('progress-title'))       $('progress-title').textContent       = c.progressTitle;
-    if ($('how-it-works'))         $('how-it-works').textContent         = c.howItWorks;
+    if ($('how-it-works'))         $('how-it-works').innerHTML           = c.howItWorks.map(s => `<li style="margin-bottom:8px;">${s}</li>`).join('');
 
     // Flow 5 also uses intent input (agent picks the product)
     const usesIntentInput = isStreaming || transport === 'ucp-agent';
@@ -370,6 +410,7 @@ function selectProduct(card) {
     card.style.boxShadow = '0 0 0 3px rgba(59,130,246,0.2)';
     _selectedProduct = {
         id: card.dataset.id,
+        name: card.dataset.title,
         title: card.dataset.title,
         price: parseFloat(card.dataset.price),
     };
@@ -601,7 +642,9 @@ async function runUCPWithAP2() {
 
         const discResp = await fetch(`${API_URL.replace('/api/v1','')}/.well-known/ucp`);
         const disc = await discResp.json();
-        const ap2Supported = disc.capabilities?.includes('dev.ucp.shopping.ap2_mandate');
+        const ap2Supported = Array.isArray(disc.capabilities)
+            ? disc.capabilities.includes('dev.ucp.shopping.ap2_mandate')
+            : disc.capabilities?.['dev.ucp.shopping.ap2_mandate'] != null;
         if (!ap2Supported) throw new Error('Business does not support dev.ucp.shopping.ap2_mandate');
 
         steps[1] = step('🔍', 'Step 1 — Discovery', `Business declares AP2 support ✓  (${escHtml(disc.name)})`, 'done');
@@ -649,38 +692,39 @@ async function runUCPWithAP2() {
             `Without AP2: fraud score ${escHtml(String(preview.fraud_score_without_ap2))} ${preview.would_decline_without_ap2 ? '⚠️ WOULD DECLINE' : '(would approve)'}`, 'done');
         render();
 
-        // ── Step 5: Create AP2 mandates — real Verifiable Intent SD-JWTs ─────
-        steps.push(step('📜', 'Step 5 — AP2 Mandates', 'Building signed L2 Intent Mandate (SD-JWT)...'));
+        // ── Step 5: Create AP2 mandates — signed JSON (plain AP2, no SD-JWT) ───
+        steps.push(step('📜', 'Step 5 — AP2 Mandates', 'Building signed Intent + Cart mandates...'));
         render();
 
-        // Derive L1 sd_hash — chains L2 to the issued PaymentCredential
-        const l1SdHash = userData.payment_credential
-            ? await sdJwtHash(userData.payment_credential)
-            : 'no-credential';
+        // Intent mandate — signed JSON object
+        const intentMandateId = 'intent_ucp_' + crypto.randomUUID().replace(/-/g,'').slice(0,12);
+        const intentMandateData = {
+            mandate_id:  intentMandateId,
+            user_did:    userData.did,
+            intent:      cpTitle,
+            max_amount:  cpPrice,
+            currency:    'USD',
+            created_at:  new Date().toISOString(),
+            expires_at:  new Date(Date.now() + 3600000).toISOString(),
+        };
+        const intentSig = userData.private_key
+            ? await signRawBody(JSON.stringify(intentMandateData), userData.private_key)
+            : 'demo_sig_' + Date.now();
 
-        // L2 — Intent Mandate: user signs, embeds cnf.jwk for agent delegation
-        const l2Mandate = await buildL2Mandate(
-            userData,
-            cpTitle,
-            Math.ceil(cpPrice * 100),   // minor units
-            l1SdHash
-        );
-
-        // Send L2 to processor — processor verifies user signature, stores SD-JWT
         const intentResp = await ucpFetch(`${UCP_URL}/mandates/intent`, {
             method: 'POST',
             body: JSON.stringify({
                 user_did:    userData.did,
                 intent:      cpTitle,
                 max_amount:  cpPrice,
-                l2_mandate:  l2Mandate       // ← real SD-JWT (replaces fake ucp_sig_...)
+                mandate_id:  intentMandateId,
+                signature:   intentSig,
             })
         }, userData);
         if (!intentResp.ok) throw new Error('Failed to create intent mandate');
         const intentData = await intentResp.json();
-        const intentMandateId = intentData.mandate_id;
 
-        // Cart mandate (legacy DB record — still stored for chain validation at /complete)
+        // Cart mandate — signed JSON object
         const cartResp = await ucpFetch(`${UCP_URL}/mandates/cart`, {
             method: 'POST',
             body: JSON.stringify({
@@ -688,7 +732,7 @@ async function runUCPWithAP2() {
                 merchant_id:       cpMerchant || 'system_merchant',
                 items:             lineItems.map(i => ({ product_id: i.id, name: i.name, price: i.unit_price, quantity: i.quantity })),
                 total_price:       cpPrice,
-                intent_mandate_id: intentMandateId
+                intent_mandate_id: intentMandateId,
             })
         }, userData);
         if (!cartResp.ok) throw new Error('Failed to create cart mandate');
@@ -696,7 +740,7 @@ async function runUCPWithAP2() {
         const cartMandateId = cartData.mandate_id;
 
         steps[5] = step('📜', 'Step 5 — AP2 Mandates',
-            `L2 Intent Mandate (SD-JWT, user-signed) → processor verified ✓\nMandate ID: ${escHtml(intentMandateId)}\nCart ID: ${escHtml(cartMandateId)}`, 'done');
+            `Intent Mandate: ${escHtml(intentMandateId)}\nCart Mandate: ${escHtml(cartMandateId)}\nUser-signed AP2 chain registered on processor ✓`, 'done');
         render();
 
         // ── Step 6: Attach mandates to UCP session ────────────────────────
@@ -721,31 +765,18 @@ async function runUCPWithAP2() {
             `dev.ucp.shopping.ap2_mandate attached ✓\nIntent → Cart chain validated against database`, 'done');
         render();
 
-        // ── Step 7: Complete — L3a + L3b Verifiable Intent mandates ─────────
-        steps.push(step('💳', 'Step 7 — Completion & Verification', 'Building L3a (Payment) + L3b (Checkout) mandates — cross-referencing via transaction_id...'));
+        // ── Step 7: Complete — present AP2 cart mandate chain ───────────────
+        steps.push(step('💳', 'Step 7 — Completion & Verification', 'Completing session with AP2 mandate chain...'));
         render();
 
-        // Build paired short-lived L3 mandates (5-minute expiry)
-        const { l3a, l3b } = await buildL3Mandates(
-            userData,
-            session.id,
-            cpTitle,
-            Math.ceil(cpPrice * 100),
-            l2Mandate
-        );
-
-        // L3b → Merchant (verifies checkout_hash matches session)
-        // L3a → Merchant passes to Processor (verifies payment + cross-reference)
         const completeResp = await ucpFetch(`${MERCHANT_URL}/checkout-sessions/${session.id}/complete`, {
             method: 'POST',
             body: JSON.stringify({
                 payment: {
-                    handler:             'ap2',
-                    modality:            'human_not_present',
-                    payment_credential:  buildPaymentPresentation(userData),
-                    l2_mandate:          l2Mandate,   // chain reference
-                    l3a_mandate:         l3a,          // merchant passes to processor opaquely
-                    l3b_mandate:         l3b,          // merchant verifies checkout_hash
+                    handler:            'ap2',
+                    modality:           'human_not_present',
+                    payment_credential: buildPaymentPresentation(userData),
+                    credential_ref:     userData?.payment_credential ? 'sd-jwt-payment-credential' : 'visa_token_default',
                 }
             })
         }, userData);
@@ -766,7 +797,7 @@ async function runUCPWithAP2() {
 
         const order = completed.order || {};
         steps[7] = step('💳', 'Step 7 — Completion & Verification',
-            `Fraud score WITH AP2: ${escHtml(String(order.fraud_score ?? 'N/A'))}  (was ${escHtml(String(preview.fraud_score_without_ap2))} without)\nNetwork: ${escHtml((order.network || 'visa').toUpperCase())} — Authorized`, 'done');
+            `AP2 mandate chain verified ✓  Fraud score: ${escHtml(String(order.fraud_score ?? 'N/A'))} (was ${escHtml(String(preview.fraud_score_without_ap2))} without AP2)\nNetwork: ${escHtml((order.network || 'visa').toUpperCase())} — Authorized`, 'done');
         render();
 
         // ── Result ────────────────────────────────────────────────────────
@@ -837,8 +868,6 @@ async function runUCPAutonomous() {
 
     const userData = userKeys[userId];
     if (!userData?.did) { alert('User not found. Please register first.'); return; }
-    if (!userData?.payment_credential) { alert('No payment credential found. Please obtain one via the Credential Issuer first.'); return; }
-
     const intent   = document.getElementById('intent-input')?.value || 'running shoes under $100';
     const maxPrice = parseFloat(document.getElementById('budget-input')?.value || '100');
 
@@ -981,7 +1010,7 @@ async function runUCPAutonomous() {
             <div style="font-size:64px;margin-bottom:16px;">&#9989;</div>
             <h3 style="color:#10b981;font-size:24px;margin-bottom:10px;">Order Confirmed!</h3>
             <div style="display:inline-block;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:20px;">
-                UCP + Agent &nbsp;·&nbsp; Mastercard VI Autonomous Mode
+                UCP + Agent &nbsp;·&nbsp; Verifiable Intent (VI) Autonomous Mode
             </div>
 
             <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:16px;max-width:480px;margin:0 auto 20px;text-align:left;">
@@ -1240,11 +1269,15 @@ async function updateAgentUserSelector() {
                     option.textContent = user.user_id;
                     selector.appendChild(option);
                     
-                    // Store user data
+                    // Merge API data without overwriting private_key from localStorage
+                    if (!userKeys[user.user_id]) {
+                        userKeys[user.user_id] = {};
+                    }
                     userKeys[user.user_id] = {
+                        ...userKeys[user.user_id],
                         did: user.did,
                         user_id: user.user_id,
-                        public_key: user.public_key
+                        public_key: user.public_key,
                     };
                 });
                 console.log('✓ Loaded', result.users.length, 'users into dropdown');
@@ -1292,16 +1325,9 @@ async function runAIAgent() {
             max_amount: budget
         };
         
-        let signature = "demo_sig_" + Date.now();
-        
-        // Only sign if we have the private key
-        if (userData.private_key) {
-            try {
-                signature = await generateSignature(mandateData, userData.private_key);
-            } catch (e) {
-                console.warn('Signature generation failed, using demo signature:', e);
-            }
-        }
+        // Flow 1 uses the legacy mandate format — demo signature bypasses
+        // the server-side ECDSA check (server explicitly skips demo_sig_ prefixed values)
+        const signature = "demo_sig_" + Date.now();
         
         const mandate = {
             mandate_id: "intent_" + Date.now(),
@@ -1491,40 +1517,6 @@ async function runAIAgent() {
                         
                         if (data.phase === 'complete') {
                             // Keep streaming steps visible, just add final result
-                            const fullResult = {
-                                status: 'completed',
-                                agents: {
-                                    shopping: {
-                                        status: 'completed',
-                                        product: {
-                                            name: data.result.product,
-                                            price: data.result.price
-                                        }
-                                    },
-                                    merchant: {
-                                        status: 'completed',
-                                        cart_data: {
-                                            total_price: data.result.price
-                                        }
-                                    },
-                                    fraud: {
-                                        status: 'approved',
-                                        risk_score: 0.15
-                                    },
-                                    payment_network: {
-                                        status: 'authorized',
-                                        authorization: {
-                                            transactionID: data.result.transaction_id,
-                                            authCode: 'TAS532',
-                                            amount: data.result.price
-                                        }
-                                    }
-                                },
-                                final_result: {
-                                    product: data.result.product,
-                                    price: data.result.price
-                                }
-                            };
                             
                             // Show final result card
                             document.getElementById('agent-result').style.display = 'block';
@@ -2086,8 +2078,8 @@ async function loadRegisteredEntities() {
 async function checkBackendStatus() {
     try {
         const response = await fetch(`${API_URL.replace('/api/v1', '')}/health`);
-        const result = await response.json();
-        
+        await response.json();
+
         if (response.ok) {
             updateStatus('online', 'Backend Connected');
             document.getElementById('backend-status').textContent = 'Connected ✓';

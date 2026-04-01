@@ -5,7 +5,10 @@ from app.crypto_utils import Signer, KeyManager
 from app.did_utils import resolve_did_to_public_key
 from datetime import datetime
 from fastapi import HTTPException
+import logging
 import secrets
+
+logger = logging.getLogger(__name__)
 
 # Nonce tracking (in-memory for POC, use Redis in production)
 used_nonces = set()
@@ -53,6 +56,7 @@ def store_intent_mandate(mandate: dict):
         verify_nonce(mandate.get('nonce'))
         
         # Skip signature verification if demo signature
+        logger.info(f"[MANDATE] signature prefix: {str(mandate.get('signature',''))[:20]!r}")
         if not mandate['signature'].startswith('demo_sig_'):
             verify_mandate_signature(
                 mandate['data'],

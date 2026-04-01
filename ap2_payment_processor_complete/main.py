@@ -41,6 +41,9 @@ app.add_middleware(
 )
 
 # Register all routes
+# agent_public_key_router must come before agents.router — its GET /agents/public-key
+# would otherwise be swallowed by agents.router's wildcard GET /agents/{agent_id}.
+app.include_router(agent_public_key_router, prefix="/api/v1", tags=["ucp-autonomous"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["users"])
 app.include_router(merchants.router, prefix="/api/v1/merchants", tags=["merchants"])
 app.include_router(agent_marketplace.router, prefix="/api/v1/agents", tags=["agent-marketplace"])
@@ -76,7 +79,6 @@ async def shutdown_event():
 app.include_router(ucp_profile.router, tags=["ucp-discovery"])
 app.include_router(ucp_checkout.router, prefix="/api/v1/ucp", tags=["ucp-checkout"])
 app.include_router(autonomous_agent.router, prefix="/api/v1", tags=["ucp-autonomous"])
-app.include_router(agent_public_key_router, prefix="/api/v1", tags=["ucp-autonomous"])
 
 @app.get("/health")
 async def health_check():

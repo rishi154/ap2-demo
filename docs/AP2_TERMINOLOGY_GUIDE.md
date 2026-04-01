@@ -1,5 +1,95 @@
 # AP2 Protocol - Comprehensive Terminology Guide
 
+---
+
+## AP2 vs UCP — What Each Does
+
+Two protocols, different jobs, designed to work together.
+
+| | AP2 — Agent Payments Protocol | UCP — Universal Commerce Protocol |
+|---|---|---|
+| **What it is** | Trust and authorization layer | Commerce and checkout workflow |
+| **Answers** | Who is allowed to do what — and can you prove it? | How does checkout flow between buyer, merchant, and payment handler? |
+| **Core building blocks** | DIDs, Verifiable Credentials, mandate chain, agent certification, scope enforcement | Session objects, typed message types (`dev.ucp.checkout.*`), payment credential field (carrier — contents defined by AP2 + MC VI) |
+| **Who defined it** | Google (Agent Payments Protocol) | Google (ucp.dev) |
+| **Mastercard VI** | — | Aligned with AP2 and UCP; protocol agnostic — defines the L2 + L3 signed mandate chain as a tamper-resistant authorization record that works ecosystem-wide; launched March 2026 in partnership with Google |
+| **Where it runs** | Payment Processor (:8080) — identity, mandates, fraud, authorization | Merchant Server (:8081) — sessions, catalog; A2A Server (:9000) — message routing |
+| **Without the other** | AP2 alone = trust with no standard checkout format | UCP alone = standard checkout with no cryptographic proof of who authorised it |
+| **Together** | UCP defines the checkout flow. AP2 provides the signed mandate chain that travels inside it. | |
+
+### The simplest mental model
+
+```
+UCP  =  the envelope        (how the message is addressed and routed)
+AP2  =  the contents        (the signed proof of who authorised what)
+```
+
+A UCP checkout session carries an AP2 mandate chain in its body.
+Without AP2, UCP is a well-formatted checkout with no authorization proof.
+Without UCP, AP2 mandates have no standard transport or session model.
+
+### Where each protocol shows up in the flows
+
+| Flow | UCP | AP2 |
+|---|---|---|
+| Flow 1 — Streaming Multi-Agent | No (direct HTTP) | Yes — full mandate chain + VC delegation |
+| Flow 2 — UCP REST | Yes — session + SD-JWT L1 | Partial — basic mandate only |
+| Flow 3 — UCP A2A | Yes — typed messages + SD-JWT L1 | Partial — basic mandate only |
+| Flow 4 — UCP + AP2 Immediate | Yes — full session | Yes — L1 + L2 + L3 (user signs L3) |
+| Flow 5 — UCP + Agent Autonomous | Yes — full session | Yes — L1 + L2 + L3 (agent signs L3) |
+
+Flow 5 is the only flow where both protocols are fully exercised together — UCP carries the checkout, AP2 proves the AI agent was authorised.
+
+---
+
+## Verifiable Intent (VI)
+
+**What is it?**
+Mastercard's specification for a tamper-resistant authorization record that works ecosystem-wide. Aligned with Google's AP2 and UCP but protocol agnostic — not tied exclusively to UCP. Launched March 2026 in partnership with Google. VI answers the three questions every payment network and regulator needs answered for AI commerce: *did a real person consent? was the agent authorised? is this the exact purchase they agreed to?*
+
+**The three layers:**
+
+| Layer | Name | Signed by | What it proves |
+|---|---|---|---|
+| L1 | PaymentCredential | Bank (issuer) | This card is real and bank-verified |
+| L2 | Intent Mandate | User | "I authorise up to $X at these merchants" — user's key |
+| L3a | Payment Mandate | User (Flow 4) or AI Agent (Flow 5) | The specific charge amount and reference |
+| L3b | Checkout Mandate | User (Flow 4) or AI Agent (Flow 5) | The specific product/basket purchased |
+
+**Immediate Mode vs Autonomous Mode:**
+- **Immediate Mode (Flow 4):** User signs L2 *and* L3 — user is present, user is the signer. Answers: "did this human explicitly pre-authorise this charge?"
+- **Autonomous Mode (Flow 5):** User signs L2 (delegates to agent), AI agent signs L3 with its own key. Answers: "was this AI agent authorised, and did it act within scope?"
+
+The key signal is `cnf.jwk` in L2 — whose public key is embedded there:
+- Flow 4: user's own public key → user will sign L3
+- Flow 5: agent's public key → agent will sign L3
+
+**Why it matters:**
+Without VI, a payment record says "this card was charged." With VI, it says "this person signed this specific intent, this agent executed within that scope, and here is the mathematical proof — verifiable by anyone with the public keys, without access to any database."
+
+**Where it lives in this project:**
+- `app/agent/sd_jwt_builder.py` — builds and signs L3a + L3b server-side (Flow 5)
+- `ap2_frontend_updated/app.js` → `buildSDJWT()` / `buildL3Mandates()` — builds L2 and L3 in browser (Flow 4)
+- `POST /api/v1/ucp/mandates/intent` — registers L2 on the processor
+- `POST /api/v1/ucp/checkout-sessions/{id}/complete` — carries full L1+L2+L3 chain at checkout completion
+
+**AP2 Mandates vs Mastercard VI — comparison:**
+
+| Aspect | AP2 Mandates | Mastercard Verifiable Intent |
+|---|---|---|
+| **Purpose** | Agent payment authorization protocol | Trust layer for provable user intent in agentic AI commerce |
+| **Core Mechanism** | Signed authorization contracts (VCs handle identity separately) | SD-JWT delegation chain with selective disclosure |
+| **Alignment** | Google-led open protocol (works with UCP) | Aligned with AP2 and UCP; protocol agnostic |
+| **Structure** | Intent → Cart → Payment Mandates | L1 (Bank VC) → L2 (Intent/Delegation) → L3 (Fulfillment) |
+| **Agent Modes** | Real-time (human present) + Delegated (autonomous) | Immediate (human signs L3) + Autonomous (agent signs L3) |
+| **Scope** | End-to-end payments across rails | Authorization proof + accountability/disputes |
+| **Implementation** | AP2 spec; tamper-proof audit trail | Open-sourced on GitHub + Mastercard Agent Pay APIs |
+| **Standards** | ECDSA P-256 signatures (JWS); VCs use JWT format | SD-JWT + FIDO Alliance, EMVCo, IETF, W3C standards |
+
+VI and AP2 mandates are complementary — AP2 defines the mandate/delegation concept, VI provides the portable SD-JWT encoding and the ecosystem-wide trust record. VI does not replace AP2; it makes AP2 mandate chains verifiable offline by any party.
+
+---
+
 ## Core Identity Concepts
 
 ### 1. DID (Decentralized Identifier)
