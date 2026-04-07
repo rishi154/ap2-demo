@@ -17,13 +17,13 @@ Processor directly only for registration and mandate creation (AP2 flow).
 
 | # | Flow | Transport | Verifiable Intent? | Credential layer |
 |---|---|---|---|---|
-| 1 | Streaming Multi-Agent | SSE + LangGraph + internal A2A | Not yet (planned) | W3C VC + real ECDSA mandates |
+| 1 | AP2 — Autonomous Shopping | SSE + LangGraph + internal A2A | Not yet (planned) | W3C VC + real ECDSA mandates |
 | 2 | UCP REST | Direct REST to Merchant | No — user acts directly | L1 PaymentCredential verified |
 | 3 | UCP A2A | Via A2A message bus → Merchant | No — user acts directly | L1 PaymentCredential verified |
 | 4 | UCP + AP2 | REST to Merchant + mandates to Processor | Yes — full chain, Immediate Mode (user = agent) | Full VI chain |
 | 5 | UCP + Agent | SSE + agent browses UCP catalog, signs with own key | **Yes — full chain, Autonomous Mode (user ≠ agent)** | Full VI chain |
 
-**Why VI only applies to Flows 4 and 5:** Verifiable Intent answers "was an agent authorised to act on the user's behalf?" Flows 2 and 3 have no agent delegation — the user acts directly. Flow 1 has autonomous agent decision-making but uses its own W3C VC + ECDSA system rather than the Mastercard VI SD-JWT format. Flows 4 and 5 implement the VI chain. Flow 4 is Immediate Mode (user signs L3 in browser). Flow 5 is Autonomous Mode — the user delegates to the agent via `cnf.jwk` and the agent signs L3 server-side.
+**Why VI only applies to Flows 4 and 5:** Verifiable Intent answers "was an agent authorised to act on the user's behalf?" Flows 2 and 3 have no agent delegation — the user acts directly. AP2 — Autonomous Shopping has autonomous agent decision-making but uses its own W3C VC + ECDSA system rather than the Mastercard VI SD-JWT format. Flows 4 and 5 implement the VI chain. Flow 4 is Immediate Mode (user signs L3 in browser). Flow 5 is Autonomous Mode — the user delegates to the agent via `cnf.jwk` and the agent signs L3 server-side.
 
 ---
 
@@ -154,7 +154,7 @@ is verified (AP2 flow), the fraud engine scores the transaction, and Global Paym
 
 ---
 
-## Flow 1 — Streaming Multi-Agent
+## AP2 — Autonomous Shopping
 
 The default flow. The user types a natural language intent (e.g., "buy running shoes under
 $100") instead of picking a product. A LangGraph agent backed by Google Vertex AI / Gemini
@@ -343,7 +343,7 @@ All four documents are sent in the `/complete` request.
 
 ## Flow 5 — UCP + Agent (Autonomous Verifiable Intent)
 
-**The complete Mastercard VI autonomous demo.** Combines Flow 4's mandate chain with Flow 1's
+**The complete Mastercard VI autonomous demo.** Combines Flow 4's mandate chain with AP2 — Autonomous Shopping's
 AI autonomy — but using real UCP checkout and real agent key delegation (not Immediate Mode).
 
 The key distinction from Flow 4: in Flow 4 the user signs L3a and L3b in the browser — the

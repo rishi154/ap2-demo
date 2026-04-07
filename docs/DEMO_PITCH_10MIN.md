@@ -83,7 +83,7 @@
 
 ---
 
-## Minute 5–7 — Flow 1: AI does it all
+## Minute 5–7 — AP2 — Autonomous Shopping: AI does it all
 
 **What to say:**
 > "Now remove the human entirely."
@@ -196,7 +196,7 @@
 | Problem statement | 0:00 – 1:00 | (no demo) |
 | Standard checkout | 1:00 – 3:00 | Flow 2 — UCP REST |
 | Agent message bus | 3:00 – 5:00 | Flow 3 — UCP A2A |
-| AI does it all | 5:00 – 7:00 | Flow 1 — Streaming |
+| AI does it all | 5:00 – 7:00 | AP2 — Autonomous Shopping |
 | Cryptographic proof | 7:00 – 9:00 | Flow 5 — UCP + Agent |
 | Close | 9:00 – 10:00 | (no demo) |
 
@@ -206,5 +206,5 @@
 
 - **Server not responding:** Check all 4 windows are open. Run `stop.bat` then `start.bat`.
 - **Fraud declined:** Fraud score ≥ 0.7 — run again (score is partially random in demo mode).
-- **AI takes too long:** Flow 1 makes 6 Gemini calls — normal is 20-35 seconds. Warn the audience upfront.
+- **AI takes too long:** AP2 — Autonomous Shopping makes 6 Gemini calls — normal is 20-35 seconds. Warn the audience upfront.
 - **Flow 5 agent key error:** The `system_shopping_agent` must be registered in the DB. Restart the Payment Processor.

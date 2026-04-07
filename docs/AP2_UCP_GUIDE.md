@@ -1,4 +1,4 @@
-# AP2 Protocol - Comprehensive Terminology Guide
+# AP2 & UCP — Protocol, Flows & Concepts
 
 ---
 
@@ -32,13 +32,34 @@ Without UCP, AP2 mandates have no standard transport or session model.
 
 | Flow | UCP | AP2 |
 |---|---|---|
-| Flow 1 — Streaming Multi-Agent | No (direct HTTP) | Yes — full mandate chain + VC delegation |
+| AP2 — Autonomous Shopping | No (direct HTTP) | Yes — full mandate chain + VC delegation |
 | Flow 2 — UCP REST | Yes — session + SD-JWT L1 | Partial — basic mandate only |
 | Flow 3 — UCP A2A | Yes — typed messages + SD-JWT L1 | Partial — basic mandate only |
 | Flow 4 — UCP + AP2 Immediate | Yes — full session | Yes — L1 + L2 + L3 (user signs L3) |
 | Flow 5 — UCP + Agent Autonomous | Yes — full session | Yes — L1 + L2 + L3 (agent signs L3) |
 
 Flow 5 is the only flow where both protocols are fully exercised together — UCP carries the checkout, AP2 proves the AI agent was authorised.
+
+---
+
+### What each flow demonstrates and why it exists
+
+These five flows are a deliberate progression. Each one adds one new concept on top of the previous — so you can point at any flow and say "this is the minimum you need to demonstrate X."
+
+**AP2 — Autonomous Shopping**
+The AI does everything. The user types an intent ("running shoes under $100") and the agent interprets it, searches for products, picks the best match, and completes the purchase — no user interaction after that. Built to show the core AP2 mandate chain and W3C VC agent delegation pattern: the agent holds a certified DID, signs each step, and the payment processor verifies that chain. No UCP involved — this is pure AP2 over direct HTTP. The simplest way to see what AP2 actually does.
+
+**Flow 2 — UCP REST**
+The user picks a product and checks out with two direct REST calls to the Merchant Server. No AI, no agent delegation. Built to show what a UCP-compliant checkout looks like at its most basic — a structured session object, a typed completion call, and an SD-JWT PaymentCredential as the L1 credential. The baseline every merchant integration starts from.
+
+**Flow 3 — UCP A2A**
+Same as Flow 2 — user picks, user buys — but the checkout messages travel through the A2A agent message bus instead of going to the merchant directly. Built to show how UCP works in a wallet or browser-extension model where a third party (an agent bus, a super-app, a wallet provider) relays messages between the buyer and merchant without either side needing to know about the other's transport.
+
+**Flow 4 — UCP + AP2 Immediate**
+User picks a product, but before completing checkout the browser builds a full Verifiable Intent mandate chain (L1 + L2 + L3) and signs all three layers with the user's own key. The merchant and processor verify the chain cryptographically. Built to show the "Immediate Mode" of Mastercard Verifiable Intent — where the user *is* the agent, pre-authorising a specific transaction with a tamper-evident proof that travels with the payment and can be verified offline by any party.
+
+**Flow 5 — UCP + Agent Autonomous**
+The complete picture. The user delegates to an AI agent by embedding the agent's public key in L2 (`cnf.jwk`). The agent then autonomously browses the real UCP catalog, selects a product using Gemini, and signs L3a and L3b server-side with its own ECDSA private key — proving it was the authorised agent, not an impersonator. Built to show "Autonomous Mode" Verifiable Intent: UCP provides the checkout structure, AP2 provides the trust chain, and Mastercard VI provides the portable proof format that any payment network or regulator can verify. This is the production target for AI commerce.
 
 ---
 

@@ -5,7 +5,7 @@ why it was built, and whether it is relevant in production today.
 
 ---
 
-## Flow 1 — Streaming Multi-Agent
+## AP2 — Autonomous Shopping
 
 > "I want running shoes under $100" — and the AI does everything.
 
@@ -171,7 +171,7 @@ payments. They are not competing — they handle different risk surfaces.
 
 | Flow | Real-world scenario | Relevant today? |
 |---|---|---|
-| 1 — Streaming Multi-Agent | AI assistant buys on your behalf | Yes — has real ECDSA mandates + W3C VC delegation, missing portable VI proof (Mastercard SD-JWT format) |
+| AP2 — Autonomous Shopping | AI assistant buys on your behalf | Yes — has real ECDSA mandates + W3C VC delegation, missing portable VI proof (Mastercard SD-JWT format) |
 | 2 — UCP REST | Standard e-commerce checkout, standardised format | Yes — baseline for all UCP adoption |
 | 3 — UCP A2A | Wallet / extension relays messages via agent bus | Yes — foundation for agent interoperability |
 | 4 — UCP + AP2 (Immediate) | User pre-authorises high-value transaction | Yes — fraud reduction, regulated payments |

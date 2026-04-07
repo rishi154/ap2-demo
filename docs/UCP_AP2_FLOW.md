@@ -232,4 +232,4 @@ This is a working POC. The cryptography is real; the following are known simplif
 | Amount not cross-checked | Medium | L3a.amount is not verified against the session total. |
 | Raw PAN in L1 | High (prod) | In production the bank returns a network token, never a raw card number. |
 | Keys in localStorage | High (prod) | Production requires non-extractable Web Crypto keys or a hardware wallet. |
-| Streaming Multi-Agent | Medium | The autonomous LangGraph flow — the canonical VI use case — still uses placeholder signatures. Requires server-side agent key management. |
+| AP2 — Autonomous Shopping | Medium | The autonomous LangGraph flow — the canonical VI use case — still uses placeholder signatures. Requires server-side agent key management. |

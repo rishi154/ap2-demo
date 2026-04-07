@@ -1,7 +1,7 @@
 # UCP Flows — REST and A2A
 
 > This project has **6 flows** in total. This file covers Flows 2 and 3.
-> Flow 1 (Streaming Multi-Agent) is the default AI agent flow.
+> AP2 — Autonomous Shopping is the default AI agent flow.
 > Flow 4 (UCP + AP2) is in `UCP_AP2_FLOW.md`.
 > Flow 5 (UCP + Agent — Autonomous VI) adds real agent key delegation: agent signs L3a+L3b server-side.
 > All flows are described in plain language in `UCP_NARRATIVE.md`.

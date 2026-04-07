@@ -9,7 +9,7 @@ All project documentation in one place. Start here.
 | File | What it covers |
 |---|---|
 | [HOW_TO_RUN.md](HOW_TO_RUN.md) | How to start all servers, environment setup, prerequisites |
-| [AP2_TERMINOLOGY_GUIDE.md](AP2_TERMINOLOGY_GUIDE.md) | Glossary — AP2, UCP, VI, SD-JWT, DID, mandates, L1/L2/L3 explained |
+| [AP2_UCP_GUIDE.md](AP2_UCP_GUIDE.md) | AP2 & UCP protocols explained — flow guide, concepts, VI, SD-JWT, DID, mandates, L1/L2/L3 |
 | [VALIDATION_CHECKLIST.md](VALIDATION_CHECKLIST.md) | Step-by-step checklist to verify each flow is working correctly |
 
 ---

@@ -213,7 +213,7 @@ function displayA2AResults(result) {
             <div style="text-align: center; padding: 30px;">
                 <div style="font-size: 64px; margin-bottom: 20px;">✅</div>
                 <h3 style="color: #10b981; margin-bottom: 10px; font-size: 24px;">Order Confirmed!</h3>
-                <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:16px;">Streaming Multi-Agent &nbsp;·&nbsp; AP2 Mandate Chain</div>
+                <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:12px;font-weight:700;letter-spacing:.5px;padding:4px 12px;border-radius:20px;margin-bottom:16px;">AP2 — Autonomous Shopping &nbsp;·&nbsp; AP2 Mandate Chain</div>
                 <p style="color: #6b7280; font-size: 14px; margin-bottom: 25px;">Your purchase has been completed successfully</p>
                 
                 <!-- Revenue Summary -->

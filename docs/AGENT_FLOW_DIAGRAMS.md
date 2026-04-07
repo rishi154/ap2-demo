@@ -1,6 +1,6 @@
 # Agent Flow Diagrams
 
-Mermaid sequence diagrams for Flow 1 (Streaming Multi-Agent) and the
+Mermaid sequence diagrams for AP2 — Autonomous Shopping and the
 registration flows shared across all flows.
 
 > UCP flow diagrams (Flows 2, 3) are in `UCP_FLOWS.md`.
@@ -73,7 +73,7 @@ sequenceDiagram
 
 ---
 
-## Flow 1 — Complete Multi-Agent A2A Flow
+## AP2 — Autonomous Shopping (Complete Multi-Agent A2A Flow)
 
 The full 7-step shopping agent workflow, from intent to Global Payments authorization.
 
