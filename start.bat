@@ -1,29 +1,41 @@
 @echo off
 echo Starting AP2 Demo...
 
-echo [1/4] Starting Credential Issuer on port 8082...
-start "Credential Issuer" cmd /k "cd /d c:\work\projects\credential_issuer && python main.py"
+netstat -ano | findstr :8082 | findstr LISTENING >nul 2>&1
+if %errorlevel%==0 (
+    echo [1/4] Credential Issuer already running on port 8082 — skipping.
+) else (
+    echo [1/4] Starting Credential Issuer on port 8082...
+    start "Credential Issuer" cmd /k "cd /d c:\work\projects\credential_issuer && python main.py"
+    timeout /t 3 /nobreak >nul
+)
 
-echo Waiting for Credential Issuer to initialize...
-timeout /t 3 /nobreak >nul
+netstat -ano | findstr :9000 | findstr LISTENING >nul 2>&1
+if %errorlevel%==0 (
+    echo [2/4] A2A Server already running on port 9000 — skipping.
+) else (
+    echo [2/4] Starting A2A Server on port 9000...
+    start "A2A Server" cmd /k "cd /d c:\work\projects\ap2_a2a_server && python main.py"
+    timeout /t 3 /nobreak >nul
+)
 
-echo [2/4] Starting A2A Server on port 9000...
-start "A2A Server" cmd /k "cd /d c:\work\projects\ap2_a2a_server && python main.py"
+netstat -ano | findstr :8080 | findstr LISTENING >nul 2>&1
+if %errorlevel%==0 (
+    echo [3/4] Payment Processor already running on port 8080 — skipping.
+) else (
+    echo [3/4] Starting Payment Processor on port 8080...
+    start "Payment Processor" cmd /k "cd /d c:\work\projects\ap2_payment_processor_complete && python main.py"
+    timeout /t 5 /nobreak >nul
+)
 
-echo Waiting for A2A server to initialize...
-timeout /t 3 /nobreak >nul
-
-echo [3/4] Starting Payment Processor on port 8080...
-start "Payment Processor" cmd /k "cd /d c:\work\projects\ap2_payment_processor_complete && python main.py"
-
-echo Waiting for Payment Processor to initialize...
-timeout /t 5 /nobreak >nul
-
-echo [4/4] Starting Merchant Server on port 8081...
-start "Merchant Server" cmd /k "cd /d c:\work\projects\merchant_server && python main.py"
-
-echo Waiting for Merchant Server to initialize...
-timeout /t 3 /nobreak >nul
+netstat -ano | findstr :8081 | findstr LISTENING >nul 2>&1
+if %errorlevel%==0 (
+    echo [4/4] Merchant Server already running on port 8081 — skipping.
+) else (
+    echo [4/4] Starting Merchant Server on port 8081...
+    start "Merchant Server" cmd /k "cd /d c:\work\projects\merchant_server && python main.py"
+    timeout /t 3 /nobreak >nul
+)
 
 echo Opening browser...
 start http://localhost:8080

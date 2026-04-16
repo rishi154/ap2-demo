@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AP2 &amp; UCP — Executive Overview</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f172a;color:#e2e8f0;overflow:hidden;height:100vh}
+
+/* Slide container */
+.slides{display:flex;transition:transform .5s ease;height:100vh;width:200vw}
+.slide{width:100vw;height:100vh;padding:60px 80px;display:flex;flex-direction:column;justify-content:center;flex-shrink:0}
+
+/* Navigation */
+.nav{position:fixed;bottom:32px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;z-index:100;background:rgba(15,23,42,.8);backdrop-filter:blur(12px);padding:10px 24px;border-radius:40px;border:1px solid #1e293b}
+.nav-dot{width:12px;height:12px;border-radius:50%;background:#334155;cursor:pointer;transition:all .2s}
+.nav-dot.active{background:#3b82f6;box-shadow:0 0 12px rgba(59,130,246,.5)}
+.nav-label{font-size:12px;color:#64748b;font-weight:600;letter-spacing:.5px;text-transform:uppercase}
+.nav-arrow{background:none;border:1px solid #334155;color:#94a3b8;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;transition:all .15s}
+.nav-arrow:hover{border-color:#3b82f6;color:#3b82f6}
+
+/* Slide 1 — AP2 */
+.slide-ap2{background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%)}
+.slide-ucp{background:linear-gradient(135deg,#0f172a 0%,#172554 100%)}
+
+/* Common */
+.slide-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:5px 14px;border-radius:20px;margin-bottom:20px}
+.slide-title{font-size:48px;font-weight:800;line-height:1.15;margin-bottom:12px}
+.slide-subtitle{font-size:20px;color:#94a3b8;line-height:1.5;max-width:700px;margin-bottom:40px}
+.highlight{color:#818cf8}
+.highlight-blue{color:#60a5fa}
+
+/* Cards grid */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;max-width:1100px}
+.card{background:rgba(30,41,59,.6);border:1px solid #334155;border-radius:16px;padding:28px;transition:all .2s}
+.card:hover{border-color:#4f46e5;transform:translateY(-2px)}
+.card-icon{font-size:36px;margin-bottom:14px}
+.card-label{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;margin-bottom:8px}
+.card-title{font-size:18px;font-weight:700;color:#f1f5f9;margin-bottom:8px}
+.card-desc{font-size:14px;color:#94a3b8;line-height:1.6}
+
+/* Layer chain (AP2 slide) */
+.chain{display:flex;align-items:center;gap:0;max-width:1100px;margin-top:8px}
+.chain-layer{flex:1;background:rgba(30,41,59,.6);border:1px solid #334155;border-radius:14px;padding:22px 24px;position:relative}
+.chain-layer.l1{border-color:#6366f1}
+.chain-layer.l2{border-color:#a78bfa}
+.chain-layer.l3{border-color:#c084fc}
+.chain-arrow{font-size:28px;color:#4f46e5;padding:0 8px;flex-shrink:0}
+.chain-tag{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;margin-bottom:6px}
+.chain-layer.l1 .chain-tag{color:#818cf8}
+.chain-layer.l2 .chain-tag{color:#a78bfa}
+.chain-layer.l3 .chain-tag{color:#c084fc}
+.chain-title{font-size:16px;font-weight:700;color:#f1f5f9;margin-bottom:4px}
+.chain-who{font-size:12px;color:#64748b;margin-bottom:6px}
+.chain-desc{font-size:13px;color:#94a3b8;line-height:1.5}
+
+/* Bottom line */
+.bottom-line{margin-top:32px;padding-top:20px;border-top:1px solid #1e293b;font-size:14px;color:#64748b;max-width:900px;line-height:1.6}
+.bottom-line strong{color:#e2e8f0}
+
+/* UCP slide — flow diagram */
+.ucp-flow{display:flex;align-items:center;gap:0;max-width:1000px;margin-bottom:36px}
+.ucp-node{background:rgba(30,41,59,.6);border:1px solid #334155;border-radius:14px;padding:20px 24px;text-align:center;flex:1}
+.ucp-node.buyer{border-color:#3b82f6}
+.ucp-node.merchant{border-color:#f59e0b}
+.ucp-node.processor{border-color:#10b981}
+.ucp-node-icon{font-size:32px;margin-bottom:8px}
+.ucp-node-title{font-size:15px;font-weight:700;color:#f1f5f9;margin-bottom:4px}
+.ucp-node-sub{font-size:12px;color:#64748b}
+.ucp-arrow{font-size:24px;color:#334155;padding:0 6px;flex-shrink:0}
+.ucp-msg{font-size:10px;color:#60a5fa;font-weight:600;text-align:center;padding:0 2px}
+
+/* Together box */
+.together{background:linear-gradient(135deg,rgba(99,102,241,.1),rgba(59,130,246,.1));border:1px solid #4f46e5;border-radius:14px;padding:24px 32px;max-width:1100px;display:flex;gap:32px;align-items:center;margin-top:8px}
+.together-icon{font-size:48px;flex-shrink:0}
+.together-text{font-size:15px;color:#cbd5e1;line-height:1.7}
+.together-text strong{color:#f1f5f9}
+
+/* Keyboard hint */
+.key-hint{position:fixed;top:24px;right:32px;font-size:11px;color:#475569;z-index:100}
+.key-hint kbd{background:#1e293b;border:1px solid #334155;padding:2px 8px;border-radius:4px;font-family:inherit;font-size:11px;color:#94a3b8}
+</style>
+</head>
+<body>
+
+<div class="key-hint"><kbd>←</kbd> <kbd>→</kbd> or click arrows to navigate</div>
+
+<div class="slides" id="slides">
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SLIDE 1 — AP2                                                      -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="slide slide-ap2">
+  <div class="slide-tag" style="background:rgba(99,102,241,.15);color:#818cf8;">Agent Payments Protocol</div>
+  <div class="slide-title">AP2 — <span class="highlight">Trust &amp; Authorization</span></div>
+  <div class="slide-subtitle">When an AI agent buys something on your behalf, AP2 provides the cryptographic proof that the agent was authorized, what it was authorized to buy, and that the purchase matched the authorization.</div>
+
+  <div style="font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#64748b;margin-bottom:12px;">The Mandate Chain — Three Layers of Proof</div>
+
+  <div class="chain">
+    <div class="chain-layer l1">
+      <div class="chain-tag">L1 — Bank Credential</div>
+      <div class="chain-title">PaymentCredential</div>
+      <div class="chain-who">Signed by: Bank (issuer)</div>
+      <div class="chain-desc">SD-JWT proving this is a real, bank-verified payment method — not a card number typed into a form.</div>
+    </div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-layer l2">
+      <div class="chain-tag">L2 — Intent Mandate</div>
+      <div class="chain-title">User's Authorization</div>
+      <div class="chain-who">Signed by: User (ECDSA P-256)</div>
+      <div class="chain-desc">"I authorize this AI agent, up to $100, for running shoes." User's key ≠ agent's key — true delegation via <strong style="color:#a78bfa">cnf.jwk</strong>.</div>
+    </div>
+    <div class="chain-arrow">→</div>
+    <div class="chain-layer l3">
+      <div class="chain-tag">L3 — Agent Mandates</div>
+      <div class="chain-title">What the AI Actually Did</div>
+      <div class="chain-who">Signed by: AI Agent (its own key)</div>
+      <div class="chain-desc">L3a → payment network (charge amount).<br>L3b → merchant (specific product/basket).<br>Signed with the delegated key from L2.</div>
+    </div>
+  </div>
+
+  <div class="bottom-line">
+    <strong>Why it matters:</strong> Any party — merchant, payment network, regulator, dispute team — can verify L1→L2→L3 offline, without access to any database. That's the difference between an <strong>audit log</strong> ("our system recorded this") and a <strong>cryptographic proof</strong> ("mathematically, no one else could have produced this signature").
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SLIDE 2 — UCP                                                      -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="slide slide-ucp">
+  <div class="slide-tag" style="background:rgba(59,130,246,.15);color:#60a5fa;">Universal Commerce Protocol</div>
+  <div class="slide-title">UCP — <span class="highlight-blue">The Checkout Standard</span></div>
+  <div class="slide-subtitle">One checkout format that works with any merchant, any agent, any payment handler. No more bespoke integrations. No more form fields.</div>
+
+  <div style="font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#64748b;margin-bottom:14px;">How a UCP Checkout Flows</div>
+
+  <div class="ucp-flow">
+    <div class="ucp-node buyer">
+      <div class="ucp-node-icon">🧑‍💻</div>
+      <div class="ucp-node-title">Buyer / Agent</div>
+      <div class="ucp-node-sub">Browser, wallet, or AI agent</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;padding:0 4px">
+      <div class="ucp-msg">dev.ucp.checkout.create →</div>
+      <div class="ucp-arrow">⟶</div>
+      <div class="ucp-msg">← session + signature</div>
+    </div>
+    <div class="ucp-node merchant">
+      <div class="ucp-node-icon">🏪</div>
+      <div class="ucp-node-title">Merchant</div>
+      <div class="ucp-node-sub">Catalog, sessions, line items</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;padding:0 4px">
+      <div class="ucp-msg">credential + mandates →</div>
+      <div class="ucp-arrow">⟶</div>
+      <div class="ucp-msg">← authorized ✓</div>
+    </div>
+    <div class="ucp-node processor">
+      <div class="ucp-node-icon">🏦</div>
+      <div class="ucp-node-title">Payment Processor</div>
+      <div class="ucp-node-sub">Fraud, authorization, Global Payments</div>
+    </div>
+  </div>
+
+  <div class="cards" style="grid-template-columns:repeat(3,1fr)">
+    <div class="card">
+      <div class="card-icon">📦</div>
+      <div class="card-label" style="color:#60a5fa">Structured Sessions</div>
+      <div class="card-desc">Typed session objects with line items, totals, and status — not bespoke REST APIs per merchant.</div>
+    </div>
+    <div class="card">
+      <div class="card-icon">📨</div>
+      <div class="card-label" style="color:#60a5fa">Typed Messages</div>
+      <div class="card-desc"><code style="background:#1e293b;padding:2px 6px;border-radius:4px;font-size:12px;color:#60a5fa">dev.ucp.checkout.*</code> — routable via REST, A2A, or any transport. Agents interoperate without pre-shared contracts.</div>
+    </div>
+    <div class="card">
+      <div class="card-icon">🔒</div>
+      <div class="card-label" style="color:#60a5fa">AP2 Inside</div>
+      <div class="card-desc">UCP is the envelope. AP2 is the contents. The signed mandate chain travels inside the UCP session body.</div>
+    </div>
+  </div>
+
+  <div class="together">
+    <div class="together-icon">🤝</div>
+    <div class="together-text">
+      <strong>UCP without AP2</strong> = standard checkout with no cryptographic proof of who authorized it.<br>
+      <strong>AP2 without UCP</strong> = trust chain with no standard checkout format or transport.<br>
+      <strong>Together</strong> = UCP defines the checkout flow. AP2 provides the signed mandate chain that travels inside it.
+    </div>
+  </div>
+</div>
+
+</div><!-- /slides -->
+
+<!-- Navigation -->
+<div class="nav">
+  <button class="nav-arrow" id="prev">←</button>
+  <span class="nav-label">AP2</span>
+  <div class="nav-dot active" data-slide="0"></div>
+  <div class="nav-dot" data-slide="1"></div>
+  <span class="nav-label">UCP</span>
+  <button class="nav-arrow" id="next">→</button>
+</div>
+
+<script>
+let current = 0;
+const total = 2;
+const slides = document.getElementById('slides');
+const dots = document.querySelectorAll('.nav-dot');
+
+function goTo(i) {
+  current = Math.max(0, Math.min(total - 1, i));
+  slides.style.transform = `translateX(-${current * 100}vw)`;
+  dots.forEach((d, idx) => d.classList.toggle('active', idx === current));
+}
+
+document.getElementById('prev').addEventListener('click', () => goTo(current - 1));
+document.getElementById('next').addEventListener('click', () => goTo(current + 1));
+dots.forEach(d => d.addEventListener('click', () => goTo(+d.dataset.slide)));
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') goTo(current + 1);
+  if (e.key === 'ArrowLeft') goTo(current - 1);
+});
+</script>
+</body>
+</html>
