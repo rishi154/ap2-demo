@@ -194,37 +194,16 @@ async def orchestrate_stream(request: StreamRequest):
             await asyncio.sleep(0.5)
             
             try:
-                from app.agent.agent_key_loader import load_agent_keys
-                from app.a2a_messaging import A2AMessaging, AgentRegistry
-                import httpx
-                from app.config import settings
-                
-                shopping_keys = load_agent_keys("system_shopping_agent")
-                merchant_agent_id = AgentRegistry.get_agent_by_type("merchant")
-                merchant_keys = load_agent_keys(merchant_agent_id)
-                
-                merchant_message = A2AMessaging.create_message(
-                    from_did=shopping_keys["agent_did"],
-                    to_did=merchant_keys["agent_did"],
-                    message_type="create_cart",
-                    body={
-                        "user_id": request.user_did,
-                        "merchant_id": product.get("merchant", "system_merchant"),
-                        "product_ids": [product["id"]],
-                        "product_price": product["price"]
-                    },
-                    private_key=shopping_keys["private_key"]
+                from app.agent.purchase_chain import run_purchase_chain
+
+                # merchant -> fraud -> payment as direct in-process calls (no DIDComm).
+                merchant_result = await run_purchase_chain(
+                    user_id=request.user_did,
+                    merchant_id=product.get("merchant", "system_merchant"),
+                    product_ids=[product["id"]],
+                    product_price=product["price"],
                 )
-                
-                # Make A2A call (this processes entire chain: merchant -> fraud -> payment)
-                async with httpx.AsyncClient() as client:
-                    merchant_response = await client.post(
-                        f"http://localhost:{settings.PORT}/api/v1/agents/merchant/receive",
-                        json={"message": merchant_message},
-                        timeout=90.0
-                    )
-                    merchant_result = merchant_response.json()
-                
+
                 # Show merchant completed
                 yield f"data: {json.dumps({'phase': 'merchant', 'status': 'completed', 'message': '✓ Cart created'})}\n\n"
                 await asyncio.sleep(0.3)

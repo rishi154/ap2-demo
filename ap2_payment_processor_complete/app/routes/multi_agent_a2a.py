@@ -3,13 +3,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 import logging
-import httpx
 
-from app.a2a_messaging import A2AMessaging, AgentRegistry
 from app.agent.langgraph_agent import run_shopping_agent
-from app.agent.agent_key_loader import load_agent_keys
+from app.agent.purchase_chain import run_purchase_chain
 from app.auth import DIDAuth
-from app.config import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -146,48 +143,21 @@ async def orchestrate_with_a2a(request: MultiAgentA2ARequest):
         logger.info(f"💳 Payment Mandate: {shopping_result.get('steps', [{}])[4].get('payment_id', 'N/A') if len(shopping_result.get('steps', [])) > 4 else 'N/A'}")
         logger.info("="*80 + "\n")
         
-        # Step 2: Shopping agent sends A2A message to Merchant agent
+        # Step 2: merchant -> fraud -> payment, as direct in-process calls
+        # (these agents are co-located in this service; no DIDComm, no HTTP-to-self).
         logger.info("\n" + "="*80)
-        logger.info("[PHASE 2] 📨 SENDING A2A MESSAGE TO MERCHANT AGENT")
+        logger.info("[PHASE 2] 🔗 RUNNING MERCHANT → FRAUD → PAYMENT CHAIN")
         logger.info("="*80)
-        
-        shopping_keys = load_agent_keys("system_shopping_agent")
-        merchant_agent_id = AgentRegistry.get_agent_by_type("merchant")
-        merchant_keys = load_agent_keys(merchant_agent_id)
-        
-        # Create A2A message
-        merchant_message = A2AMessaging.create_message(
-            from_did=shopping_keys["agent_did"],
-            to_did=merchant_keys["agent_did"],
-            message_type="create_cart",
-            body={
-                "user_id": request.user_did,
-                "merchant_id": product.get("merchant", "system_merchant"),
-                "product_ids": [product["id"]],
-                "product_price": product["price"]
-            },
-            private_key=shopping_keys["private_key"]
+
+        merchant_result = await run_purchase_chain(
+            user_id=request.user_did,
+            merchant_id=product.get("merchant", "system_merchant"),
+            product_ids=[product["id"]],
+            product_price=product["price"],
         )
-        
-        logger.info(f"📤 From: {shopping_keys['agent_did'][:50]}...")
-        logger.info(f"📥 To: {merchant_keys['agent_did'][:50]}...")
-        logger.info(f"📋 Message Type: create_cart")
-        logger.info(f"🔐 Signed: Yes")
-        logger.info(f"🔍 DEBUG - Actual message type in payload: '{merchant_message.get('type', 'MISSING')}'")
-        logger.info(f"🔍 DEBUG - Message keys: {list(merchant_message.keys())}")
-        logger.info("="*80 + "\n")
-        
-        # Send A2A message to merchant agent (synchronous chain takes time)
-        async with httpx.AsyncClient() as client:
-            merchant_response = await client.post(
-                f"http://localhost:{settings.PORT}/api/v1/agents/merchant/receive",
-                json={"message": merchant_message},
-                timeout=90.0  # Increased for synchronous A2A chain + GPM call
-            )
-            merchant_result = merchant_response.json()
-        
+
         logger.info("\n" + "="*80)
-        logger.info("[PHASE 2] ✅ SYNCHRONOUS A2A CHAIN COMPLETED")
+        logger.info("[PHASE 2] ✅ PURCHASE CHAIN COMPLETED")
         logger.info("="*80)
         logger.info(f"📊 Merchant Status: {merchant_result.get('status', 'Unknown')}")
         logger.info(f"🛒 Cart ID: {merchant_result.get('cart_data', {}).get('cart_id', 'N/A')}")
