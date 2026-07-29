@@ -16,7 +16,7 @@ from app.routes import (
     autonomous_agent,
 )
 from app.agent.agent_public_key import router as agent_public_key_router
-from app.startup import initialize_database, initialize_agents, register_with_a2a
+from app.startup import initialize_database, initialize_agents
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -68,8 +68,9 @@ async def startup_event():
     
     initialize_database()
     initialize_agents()
-    await register_with_a2a()
-    
+    # DIDComm bus retired — agents communicate over A2A (a2a-sdk) directly, so there
+    # is no standalone registry to register with on startup.
+
     logger.info("✓ Use /api/v1/users/generate-keys to register users")
 
 @app.on_event("shutdown")
