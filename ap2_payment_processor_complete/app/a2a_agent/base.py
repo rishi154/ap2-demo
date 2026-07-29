@@ -213,21 +213,50 @@ def _resolve_auth(require_auth, bearer_tokens):
     return require_auth, bearer_tokens
 
 
-def build_app(spec: AgentSpec, base_url: str, require_auth=None, bearer_tokens=None) -> FastAPI:
+def sqlite_task_store(db_path: str):
+    """Build a durable A2A task store backed by SQLite (aiosqlite).
+
+    Tasks then survive restarts and are shared across workers — call
+    ``await store.initialize()`` once (build_app wires this on startup).
+    Imports are local so base.py stays importable without SQLAlchemy installed.
+    """
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from a2a.server.tasks import DatabaseTaskStore
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+    return DatabaseTaskStore(engine, create_table=True)
+
+
+def build_app(
+    spec: AgentSpec, base_url: str, require_auth=None, bearer_tokens=None, task_store=None
+) -> FastAPI:
     """Build a FastAPI app serving one agent over A2A.
 
     Bearer auth on the JSON-RPC endpoint is a config toggle (A2A_REQUIRE_AUTH /
     A2A_BEARER_TOKENS, or explicit args). Agent Card discovery (GET) is always open.
+    Task storage defaults to in-memory; set A2A_TASK_DB (or pass task_store) for a
+    durable SQLite-backed store.
     """
+    import os
+
     from fastapi.responses import JSONResponse
 
     card = build_card(spec, base_url)
+    if task_store is None:
+        db = os.getenv("A2A_TASK_DB")
+        task_store = sqlite_task_store(db) if db else InMemoryTaskStore()
     handler = DefaultRequestHandler(
         agent_executor=RouteAgentExecutor(spec),
-        task_store=InMemoryTaskStore(),
+        task_store=task_store,
         agent_card=card,
     )
     app = FastAPI(title=f"{spec.name} — A2A")
+
+    if hasattr(task_store, "initialize"):
+        @app.on_event("startup")
+        async def _init_task_store():
+            await task_store.initialize()
 
     require_auth, bearer_tokens = _resolve_auth(require_auth, bearer_tokens)
     if require_auth:
