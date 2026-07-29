@@ -21,9 +21,22 @@ app = FastAPI(
     version="1.0.0"
 )
 
+import os
+
+# CORS: wildcard origin with credentials is invalid per the Fetch spec and unsafe.
+# Read an explicit allowlist from A2A_CORS_ORIGINS (comma-separated); default to
+# common local dev origins. Only enable credentials when origins are explicit.
+_cors_origins = [
+    o.strip()
+    for o in os.getenv(
+        "A2A_CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:5173,http://localhost:8080",
+    ).split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -165,8 +178,16 @@ async def send_message(message: dict):
         logger.info(f"✓ DIDComm signature verified for {from_did[:20]}...")
         
     except ImportError as e:
-        logger.warning(f"Could not verify signature (import error): {e}")
-        # Continue without verification in case of import issues
+        # Fail closed: if the verification module is unavailable we must NOT route
+        # an unverified DIDComm message. Previously this path silently continued.
+        logger.error(f"✗ Signature verification unavailable (import error): {e}")
+        raise HTTPException(
+            503,
+            "Signature verification unavailable; refusing to route unverified message",
+        )
+    except HTTPException:
+        # Preserve the explicit 401 raised above on an invalid signature.
+        raise
     except Exception as e:
         logger.error(f"✗ Signature verification failed: {e}")
         raise HTTPException(401, f"Signature verification failed: {str(e)}")
@@ -319,6 +340,22 @@ async def list_ucp_message_types():
     return {"ucp_message_types": sorted(UCP_MESSAGE_TYPES)}
 
 
+def _agent_public_key(env_var: str, dev_placeholder: str) -> str:
+    """Resolve an agent public key from the environment.
+
+    Real deployments must provide the key via env; the literal placeholder is a
+    local-dev fallback only, and its use is logged loudly so it never ships silently.
+    """
+    key = os.getenv(env_var)
+    if key:
+        return key
+    logger.warning(
+        f"⚠ {env_var} not set — using a non-functional dev placeholder. "
+        f"DIDComm signature verification for this agent WILL fail until a real key is provided."
+    )
+    return dev_placeholder
+
+
 @app.on_event("startup")
 async def auto_register_processor():
     """Auto-register the payment processor as a UCP-capable agent on startup"""
@@ -328,7 +365,7 @@ async def auto_register_processor():
         "agent_type": "merchant",
         "endpoint": "http://localhost:8081/api/v1/ucp",
         "did": "did:key:z6MkUCPMerchant",
-        "public_key": "merchant_public_key_placeholder",
+        "public_key": _agent_public_key("UCP_MERCHANT_PUBLIC_KEY", "merchant_public_key_placeholder"),
         "capabilities": ["catalog", "checkout_sessions"],
         "ucp_capabilities": [
             "dev.ucp.shopping.checkout",
@@ -348,7 +385,7 @@ async def auto_register_processor():
         "agent_type": "payment_network",
         "endpoint": "http://localhost:8080/api/v1",
         "did": "did:key:z6MkUCPProcessor",
-        "public_key": "processor_public_key_placeholder",
+        "public_key": _agent_public_key("UCP_PROCESSOR_PUBLIC_KEY", "processor_public_key_placeholder"),
         "capabilities": ["payment_authorization", "fraud_detection", "network_routing"],
         "ucp_capabilities": ["dev.ucp.shopping.ap2_mandate"],
         "ucp_profile_url": "http://localhost:8080/.well-known/ucp",

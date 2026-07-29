@@ -55,9 +55,18 @@ def store_intent_mandate(mandate: dict):
         # Verify nonce
         verify_nonce(mandate.get('nonce'))
         
-        # Skip signature verification if demo signature
+        # Signature verification. In STRICT mode every mandate must carry a real
+        # signature — the demo_sig_ shortcut is refused. In permissive (demo) mode
+        # a demo_sig_ signature skips verification for local testing.
+        from app.config import settings
+        is_demo_sig = str(mandate.get('signature', '')).startswith('demo_sig_')
         logger.info(f"[MANDATE] signature prefix: {str(mandate.get('signature',''))[:20]!r}")
-        if not mandate['signature'].startswith('demo_sig_'):
+        if is_demo_sig and settings.STRICT_MANDATE_VERIFICATION:
+            raise HTTPException(
+                401,
+                "STRICT_MANDATE_VERIFICATION is on: demo_sig_ signatures are not accepted",
+            )
+        if not is_demo_sig:
             verify_mandate_signature(
                 mandate['data'],
                 mandate['signature'],

@@ -77,10 +77,17 @@ async def create_ucp_intent_mandate(
     from app.database import get_db_session
     from datetime import timedelta
     from app.mandate_verifier import verify_l2_mandate
+    from app.config import settings
 
-    # Verify the L2 SD-JWT when present
+    # Verify the L2 SD-JWT when present. In STRICT mode a signed L2 is mandatory
+    # and the stored mandate is only marked valid once that signature verifies.
     l2_verified = False
     signature_value = f"ucp_sig_{uuid.uuid4().hex[:16]}"   # fallback placeholder
+    if not req.l2_mandate and settings.STRICT_MANDATE_VERIFICATION:
+        raise HTTPException(
+            status_code=422,
+            detail="STRICT_MANDATE_VERIFICATION is on: a signed L2 IntentMandate (l2_mandate) is required",
+        )
     if req.l2_mandate:
         ok, l2_claims = verify_l2_mandate(req.l2_mandate, req.user_did)
         if not ok:
@@ -102,7 +109,9 @@ async def create_ucp_intent_mandate(
             signature=signature_value,
             created_at=datetime.now(timezone.utc).replace(tzinfo=None),
             expires_at=(datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=24)),
-            is_valid=True,
+            # In STRICT mode validity is earned by a verified L2 signature; in
+            # permissive demo mode the mandate is optimistically valid as before.
+            is_valid=(l2_verified if settings.STRICT_MANDATE_VERIFICATION else True),
         )
         db.add(m)
         db.commit()
@@ -161,6 +170,10 @@ class PaymentAuthorizeRequest(BaseModel):
     l2_mandate: Optional[str] = None          # SD-JWT IntentMandate (to extract agent key)
     l3a_mandate: Optional[str] = None         # SD-JWT PaymentMandate signed by agent
     l3b_checkout_hash: Optional[str] = None   # checkout_hash extracted from merchant-verified L3b
+    # Set True once an AP2 PaymentMandate.user_authorization has been cryptographically
+    # verified upstream (see app/ap2_spec/authorization.py). Satisfies STRICT in lieu of
+    # the SD-JWT l2/l3a/l3b chain — the two mandate proof forms are equivalent.
+    ap2_authorization_verified: bool = False
 
 
 class FraudPreviewRequest(BaseModel):
@@ -180,6 +193,29 @@ async def authorize_payment(req: PaymentAuthorizeRequest):
       4. Return authorization result to merchant
     """
     transaction_id = str(uuid.uuid4())
+
+    # STRICT mode: the cryptographic mandate chain (L2 → L3a → cross-reference to
+    # L3b) is mandatory. The fraud-time DB-flag check (validate_ap2_chain) below is
+    # a convenience, not proof, so it can never stand in for the real signatures.
+    from app.config import settings
+    if settings.STRICT_MANDATE_VERIFICATION and not req.ap2_authorization_verified:
+        missing = [
+            name
+            for name, value in (
+                ("l2_mandate", req.l2_mandate),
+                ("l3a_mandate", req.l3a_mandate),
+                ("l3b_checkout_hash", req.l3b_checkout_hash),
+            )
+            if not value
+        ]
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "STRICT_MANDATE_VERIFICATION is on: provide either a verified AP2 "
+                    f"authorization or the SD-JWT chain; missing: {missing}"
+                ),
+            )
 
     # Build mandate for fraud engine
     if req.ap2_mandate:

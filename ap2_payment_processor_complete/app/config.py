@@ -23,6 +23,15 @@ class Settings(BaseSettings):
     SIGNATURE_ALGORITHM: str = "ECDSA"
     FRAUD_THRESHOLD: float = float(os.getenv("FRAUD_THRESHOLD", "0.7"))
 
+    # Mandate crypto enforcement.
+    # When True (production): the full SD-JWT mandate chain must be present and
+    # cryptographically verified — no demo_sig_ skips, no optional L3a, and a
+    # mandate's is_valid flag is derived from crypto, never assumed.
+    # When False (demo/dev, default): legacy permissive behavior is preserved.
+    STRICT_MANDATE_VERIFICATION: bool = os.getenv(
+        "STRICT_MANDATE_VERIFICATION", "false"
+    ).lower() == "true"
+
     # Google Vertex AI
     GOOGLE_PROJECT_ID: str = os.getenv("GOOGLE_PROJECT_ID", "")
     GOOGLE_LOCATION: str = os.getenv("GOOGLE_LOCATION", "us-central1")
