@@ -91,11 +91,8 @@ async def _op_authorize_ap2(payload: dict) -> dict:
     from app.a2a_agent.ap2_parts import ap2_to_authorize_kwargs, extract_mandates
     from app.routes.ucp_checkout import PaymentAuthorizeRequest, authorize_payment
 
-    from app.ap2_spec.authorization import (
-        verify_cart_authorization,
-        verify_payment_authorization,
-    )
-    from app.crypto_utils import KeyManager
+    from app.ap2_spec.authorization import verify_payment_authorization
+    from app.a2a_agent.merchant_keys import merchant_public_keys, verify_merchant_signed_cart
 
     mandates = extract_mandates(payload)
     payment = mandates.get("payment")
@@ -111,11 +108,14 @@ async def _op_authorize_ap2(payload: dict) -> dict:
         if not ok:
             raise HTTPException(401, f"AP2 user_authorization invalid: {claims.get('error')}")
         kwargs["ap2_authorization_verified"] = True
-    merchant_pub = payload.get("merchant_public_key")
-    if cart is not None and cart.merchant_authorization and merchant_pub:
-        ok, claims = verify_cart_authorization(cart, KeyManager.load_public_key(merchant_pub))
-        if not ok:
-            raise HTTPException(401, f"AP2 merchant_authorization invalid: {claims.get('error')}")
+    # Verify the merchant's cart attestation. Keys resolve from an explicit PEM, a
+    # merchant_profile_url, or MERCHANT_UCP_URL (the merchant's /.well-known/ucp JWKs).
+    if cart is not None and cart.merchant_authorization:
+        keys = merchant_public_keys(payload)
+        if keys:
+            ok, err = verify_merchant_signed_cart(cart, keys)
+            if not ok:
+                raise HTTPException(401, f"AP2 merchant_authorization invalid: {err}")
 
     # Also accept the SD-JWT chain if the caller supplied one (either proof satisfies STRICT).
     for k in ("l2_mandate", "l3a_mandate", "l3b_checkout_hash"):

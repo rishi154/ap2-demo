@@ -17,6 +17,19 @@ def _b64u(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
+def _b64u_decode(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def jwk_to_public_key(jwk: dict) -> ec.EllipticCurvePublicKey:
+    """Convert a P-256 EC JWK (RFC 7517) back to an EC public key."""
+    if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
+        raise ValueError(f"unsupported JWK (need EC/P-256): kty={jwk.get('kty')} crv={jwk.get('crv')}")
+    x = int.from_bytes(_b64u_decode(jwk["x"]), "big")
+    y = int.from_bytes(_b64u_decode(jwk["y"]), "big")
+    return ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()
+
+
 def public_key_to_jwk(
     public_key: ec.EllipticCurvePublicKey, use: str = "sig", alg: str = "ES256"
 ) -> dict:
