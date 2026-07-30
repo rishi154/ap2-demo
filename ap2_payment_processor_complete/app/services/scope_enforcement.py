@@ -27,9 +27,18 @@ class ScopeEnforcement:
             
             credential_subject = vc.get("credentialSubject", {})
             payment_scope = credential_subject.get("paymentScope")
-            
+
+            # AP2 IntentMandate delegation: derive the enforceable scope from the
+            # standard mandate fields (max_amount cap, intent_expiry, merchants).
+            if payment_scope is None and "natural_language_description" in credential_subject:
+                payment_scope = {
+                    "maxAmount": credential_subject.get("max_amount"),
+                    "validUntil": credential_subject.get("intent_expiry"),
+                    "allowedMerchants": credential_subject.get("merchants"),
+                }
+
             if not payment_scope:
-                return False, "No paymentScope in credential"
+                return False, "No paymentScope or IntentMandate scope in credential"
             
             # Check maxAmount
             max_amount = payment_scope.get("maxAmount")

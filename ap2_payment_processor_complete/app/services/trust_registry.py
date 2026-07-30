@@ -15,6 +15,11 @@ class TrustRegistry:
     # Dynamic trust registry - authorities register themselves
     # In production, this would be a distributed ledger or database
     TRUSTED_AUTHORITIES = {
+        # AP2 IntentMandate — the standard user->agent delegation (self-sovereign).
+        "IntentMandate": {
+            "self-issued": True
+        },
+        # Legacy bespoke delegation credential (kept for backward compatibility).
         "AgentAuthorizationCredential": {
             # User-issued credentials (self-sovereign)
             # Any user DID can issue these to their agents

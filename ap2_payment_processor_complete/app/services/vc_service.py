@@ -54,6 +54,34 @@ class VCService:
         return credential
     
     @staticmethod
+    def issue_intent_mandate(issuer_did: str, issuer_private_key, agent_did: str,
+                             natural_language_description: str, max_amount: float,
+                             merchants: list = None, skus: list = None,
+                             requires_refundability: bool = False,
+                             user_cart_confirmation_required: bool = False,
+                             expiry_days: int = 1):
+        """Issue an AP2 IntentMandate as the user->agent delegation credential.
+
+        Replaces the bespoke AgentAuthorizationCredential+paymentScope with the
+        standard AP2 IntentMandate shape (github.com/google-agentic-commerce/AP2).
+        `max_amount` is a machine-enforceable extension consumed by ScopeEnforcement.
+        """
+        intent_expiry = (datetime.utcnow() + timedelta(days=expiry_days)).isoformat() + "Z"
+        claims = {
+            "natural_language_description": natural_language_description,
+            "merchants": merchants,
+            "skus": skus,
+            "requires_refundability": requires_refundability,
+            "intent_expiry": intent_expiry,
+            "user_cart_confirmation_required": user_cart_confirmation_required,
+            "max_amount": max_amount,
+        }
+        return VCService.issue_credential(
+            issuer_did, issuer_private_key, agent_did, "IntentMandate", claims,
+            expiration_days=expiry_days,
+        )
+
+    @staticmethod
     def verify_credential(credential: dict, issuer_public_key, check_revocation: bool = True, check_trust: bool = True) -> bool:
         """Verify a Verifiable Credential"""
         try:
