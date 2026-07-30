@@ -7,6 +7,7 @@ import logging
 from app.agent.langgraph_agent import run_shopping_agent
 from app.agent.purchase_chain import run_purchase_chain
 from app.auth import DIDAuth
+from app.config import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -56,8 +57,18 @@ async def orchestrate_with_a2a(request: MultiAgentA2ARequest):
         ).first()
         
         if not existing:
+            # Wallet custody: the server must not sign the user's IntentMandate on their
+            # behalf. Require a client-signed IntentMandate unless server keygen is enabled.
+            if not settings.ALLOW_SERVER_KEYGEN:
+                raise HTTPException(
+                    422,
+                    "No intent mandate for this user. With wallet custody the server does "
+                    "not sign on your behalf — submit a client-signed IntentMandate via "
+                    "POST /api/v1/mandates/intent first.",
+                )
+
             logger.info("[PHASE 0] 📝 Creating intent mandate...")
-            
+
             # Load user's private key from test_keys.json
             with open('test_keys.json', 'r') as f:
                 test_keys = json.load(f)

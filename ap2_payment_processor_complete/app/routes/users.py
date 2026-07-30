@@ -18,41 +18,64 @@ class UserRegistration(BaseModel):
 
 @router.post("/register")
 async def register_user(req: UserRegistration):
-    """Register a new user with their public key"""
-    
+    """Register a user from a client-generated public key (wallet custody).
+
+    The server derives the did:key from the submitted public key and never sees a
+    private key — this is the wallet-custody registration path.
+    """
     # Validate public key format
     try:
-        KeyManager.load_public_key(req.public_key)
+        public_key = KeyManager.load_public_key(req.public_key)
     except Exception as e:
         raise HTTPException(400, f"Invalid public key format: {str(e)}")
-    
+
     session = get_db_session()
     try:
         # Check if user already exists
         existing_user = session.query(User).filter_by(user_id=req.user_id).first()
         if existing_user:
             raise HTTPException(409, "User already registered")
-        
-        # Create new user
+
+        # Derive the did:key from the public key + build the DID document.
+        did = DIDManager.generate_did_from_public_key(public_key)
+        did_document = DIDManager.did_to_did_document(did, req.public_key)
+
         new_user = User(
+            did=did,
             user_id=req.user_id,
-            public_key=req.public_key
+            public_key=req.public_key,
+            did_document=did_document,
         )
         session.add(new_user)
         session.commit()
-        
+
         return {
             "user_id": req.user_id,
+            "did": did,
+            "did_document": did_document,
             "status": "registered",
-            "message": "User successfully registered"
+            "message": "User registered (wallet custody: the server holds no private key)",
         }
     finally:
         session.close()
 
 @router.post("/generate-keys")
 async def generate_keys_and_register(user_id: str):
-    """Generate ECDSA key pair, DID, and register user (DEMO ONLY)"""
-    
+    """Generate an ECDSA key pair server-side and return the private key (DEV ONLY).
+
+    This violates wallet custody (the server mints/returns the user's private key), so it
+    is gated by ALLOW_SERVER_KEYGEN. The wallet flow is: generate keys in the client and
+    register the public key via POST /api/v1/users/register.
+    """
+    from app.config import settings
+    if not settings.ALLOW_SERVER_KEYGEN:
+        raise HTTPException(
+            status_code=403,
+            detail="Server-side key generation is disabled (ALLOW_SERVER_KEYGEN=false). "
+                   "Generate keys in a client wallet and register the public key via "
+                   "POST /api/v1/users/register.",
+        )
+
     session = get_db_session()
     try:
         # Check if user already exists

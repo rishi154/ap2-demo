@@ -32,6 +32,13 @@ class Settings(BaseSettings):
         "STRICT_MANDATE_VERIFICATION", "false"
     ).lower() == "true"
 
+    # Wallet key custody (P0.1). When False, the server refuses to generate/hold user
+    # private keys: /users/generate-keys is disabled and the server will not sign a
+    # user's IntentMandate on their behalf — keys live in the client wallet and the user
+    # signs in-browser. Defaults True during the wallet migration so the demo keeps
+    # working; set to False for wallet-custody (the target).
+    ALLOW_SERVER_KEYGEN: bool = os.getenv("ALLOW_SERVER_KEYGEN", "true").lower() == "true"
+
     # Google Vertex AI
     GOOGLE_PROJECT_ID: str = os.getenv("GOOGLE_PROJECT_ID", "")
     GOOGLE_LOCATION: str = os.getenv("GOOGLE_LOCATION", "us-central1")
