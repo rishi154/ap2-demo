@@ -30,17 +30,22 @@ function escHtml(str) {
 }
 
 // Sign a raw body string with ECDSA P-256 (produces P1363 hex — backend converts to DER)
-async function signRawBody(bodyString, privateKeyPem) {
-    const keyData = privateKeyPem
+// Resolve a signing key: either a PKCS8 PEM string (legacy) or a non-extractable
+// CryptoKey from the wallet (P0.1). CryptoKey is used directly and never exported.
+async function resolveSigningKey(keyOrPem) {
+    if (keyOrPem && typeof keyOrPem !== 'string') return keyOrPem; // already a CryptoKey
+    const keyData = keyOrPem
         .replace('-----BEGIN PRIVATE KEY-----', '')
         .replace('-----END PRIVATE KEY-----', '')
         .replace(/\s/g, '');
     const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
-    const privateKey = await crypto.subtle.importKey(
-        'pkcs8', keyBuffer,
-        { name: 'ECDSA', namedCurve: 'P-256' },
-        false, ['sign']
+    return crypto.subtle.importKey(
+        'pkcs8', keyBuffer, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
     );
+}
+
+async function signRawBody(bodyString, key) {
+    const privateKey = await resolveSigningKey(key);
     const signature = await crypto.subtle.sign(
         { name: 'ECDSA', hash: 'SHA-256' },
         privateKey,
@@ -72,20 +77,77 @@ async function sha256B64url(str) {
     return b64url(buf);
 }
 
-// Sign the JWT signing-input (headerB64.payloadB64) → base64url P1363 signature
-async function signJWT(signingInput, privateKeyPem) {
-    const keyData = privateKeyPem
-        .replace('-----BEGIN PRIVATE KEY-----', '')
-        .replace('-----END PRIVATE KEY-----', '')
-        .replace(/\s/g, '');
-    const keyBuffer = Uint8Array.from(atob(keyData), c => c.charCodeAt(0));
-    const privateKey = await crypto.subtle.importKey(
-        'pkcs8', keyBuffer, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']
-    );
+// Sign the JWT signing-input (headerB64.payloadB64) → base64url P1363 signature.
+// Accepts a PKCS8 PEM (legacy) or a non-extractable wallet CryptoKey (P0.1).
+async function signJWT(signingInput, key) {
+    const privateKey = await resolveSigningKey(key);
     const sigBuf = await crypto.subtle.sign(
         { name: 'ECDSA', hash: 'SHA-256' }, privateKey, new TextEncoder().encode(signingInput)
     );
     return b64url(sigBuf);
+}
+
+// ---------------------------------------------------------------------------
+// P0.1 Wallet — client-side key custody (design proven in wallet_reference.mjs).
+// The private key is generated NON-EXTRACTABLE and kept as a CryptoKey in IndexedDB;
+// only the public key ever leaves the browser, so the server never sees a private key.
+// ---------------------------------------------------------------------------
+
+const WALLET_DB = 'ap2_wallet', WALLET_STORE = 'keys';
+
+function walletDB() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(WALLET_DB, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(WALLET_STORE);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function walletPut(userId, cryptoKey) {
+    const db = await walletDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(WALLET_STORE, 'readwrite');
+        tx.objectStore(WALLET_STORE).put(cryptoKey, userId); // CryptoKey is structured-cloneable
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+async function walletGet(userId) {
+    const db = await walletDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(WALLET_STORE, 'readonly');
+        const req = tx.objectStore(WALLET_STORE).get(userId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+// Export an EC public key as SPKI PEM.
+async function exportPublicKeyPem(publicKey) {
+    const spki = await crypto.subtle.exportKey('spki', publicKey);
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(spki)));
+    return '-----BEGIN PUBLIC KEY-----\n' + b64.match(/.{1,64}/g).join('\n') + '\n-----END PUBLIC KEY-----\n';
+}
+
+// Generate a wallet key pair (private NON-EXTRACTABLE), persist the CryptoKey in
+// IndexedDB, register the PUBLIC key with the processor (which derives the did:key).
+// Returns { did, did_document, publicKeyPem, privateKey: CryptoKey }.
+async function generateWallet(userId) {
+    const kp = await crypto.subtle.generateKey(
+        { name: 'ECDSA', namedCurve: 'P-256' }, false /* private non-extractable */, ['sign', 'verify']
+    );
+    const publicKeyPem = await exportPublicKeyPem(kp.publicKey);
+    await walletPut(userId, kp.privateKey);
+
+    const resp = await fetch(`${API_URL}/users/register`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, public_key: publicKeyPem })
+    });
+    if (!resp.ok) throw new Error('register failed: ' + (await resp.text()));
+    const reg = await resp.json();
+    return { did: reg.did, did_document: reg.did_document, publicKeyPem, privateKey: kp.privateKey };
 }
 
 // Convert public key PEM → JWK (EC P-256, public components only)

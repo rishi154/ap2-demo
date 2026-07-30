@@ -91,3 +91,25 @@ working for quick demos while the wallet path is the default.
   `localStorage` key storage.
 - **Step 3:** flip `ALLOW_SERVER_KEYGEN` OFF as the default; verify the private key never
   reaches the server end-to-end.
+
+## Progress
+- **Step 1 (server): DONE + live-verified** (commit `d2f2c50`). `/users/register` derives
+  the `did:key`; `ALLOW_SERVER_KEYGEN` gates keygen + `/a2a` server-side intent signing.
+- **Design PROVEN end-to-end** with browser-parity crypto (`ap2_frontend_updated/wallet_reference.mjs`,
+  Node `crypto.subtle`): non-extractable keygen → `/users/register` → in-wallet-signed
+  IntentMandate SD-JWT → **server verified it** (`l2_verified:true`) — server never saw a
+  private key. `node wallet_reference.mjs` reproduces it against a running processor.
+- **Step 2 (frontend) building blocks: DONE + non-breaking** (`app.js`): `signJWT`/`signRawBody`
+  now accept a `CryptoKey` (PEM still works); added `generateWallet()` + IndexedDB helpers
+  (`walletDB/Put/Get`, `exportPublicKeyPem`), mirrored from the proven reference.
+
+### Step 2 remaining wiring (needs a browser to smoke-test)
+In the registration handler (currently `fetch(.../users/generate-keys...)`):
+1. Replace the `generate-keys` call with `const w = await generateWallet(userId);`.
+2. Store the **CryptoKey** as the signing key: `userKeys[userId] = { did:w.did, user_id:userId,
+   private_key:w.privateKey /* CryptoKey */, public_key:w.publicKeyPem, did_document:w.did_document, ... }`.
+   All signing already funnels through `signJWT`/`signRawBody`, which now accept the CryptoKey.
+3. Persistence: a `CryptoKey` can't go in `localStorage`. In `saveKeys`/`loadKeys`, persist the
+   key via `walletPut`/`walletGet` (IndexedDB) and keep the rest of the metadata in localStorage.
+Then **Step 3**: set `ALLOW_SERVER_KEYGEN=false` and confirm a full run with the server never
+seeing a private key.
