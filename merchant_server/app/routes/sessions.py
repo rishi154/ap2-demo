@@ -460,8 +460,8 @@ async def complete_checkout(
     return response
 
 
-@router.post("/checkout-sessions/{session_id}/cancel")
-async def cancel_checkout(session_id: str):
+def cancel_ucp_session(session_id: str) -> dict:
+    """Cancel a UCP checkout session (transport-agnostic core)."""
     if session_id not in checkout_sessions:
         raise HTTPException(status_code=404, detail="Checkout session not found")
     session = checkout_sessions[session_id]
@@ -471,3 +471,8 @@ async def cancel_checkout(session_id: str):
     session["updated_at"] = _now()
     checkout_sessions[session_id] = session  # persist mutation (no-op for in-memory)
     return _session_response(session)
+
+
+@router.post("/checkout-sessions/{session_id}/cancel")
+async def cancel_checkout(session_id: str):
+    return cancel_ucp_session(session_id)

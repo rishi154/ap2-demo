@@ -79,6 +79,12 @@ async def _op_ucp_checkout_get(payload: dict) -> dict:
     return get_ucp_session(payload["session_id"])
 
 
+async def _op_ucp_checkout_cancel(payload: dict) -> dict:
+    from app.routes.sessions import cancel_ucp_session
+
+    return cancel_ucp_session(payload["session_id"])
+
+
 # --------------------------------------------------------------------------- #
 # Shopping op handler (A2A client of the merchant agent)
 # --------------------------------------------------------------------------- #
@@ -191,6 +197,14 @@ MERCHANT = AgentSpec(
             handler=_op_ucp_checkout_get,
             tags=["checkout", "ucp"],
             examples=['{"op":"ucp_checkout_get","session_id":"cs_..."}'],
+        ),
+        Skill(
+            id="ucp_checkout_cancel",
+            name="UCP: cancel checkout session",
+            description="dev.ucp.shopping.checkout over A2A — cancel a UCP checkout session.",
+            handler=_op_ucp_checkout_cancel,
+            tags=["checkout", "ucp"],
+            examples=['{"op":"ucp_checkout_cancel","session_id":"cs_..."}'],
         ),
     ],
 )

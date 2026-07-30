@@ -94,6 +94,22 @@ def test_ucp_checkout_over_a2a_create_then_get():
         asyncio.run(_run())
 
 
+def test_ucp_checkout_over_a2a_create_then_cancel():
+    async def _run():
+        async with httpx.AsyncClient(timeout=15) as hc:
+            client = await create_client(BASE, client_config=ClientConfig(httpx_client=hc, streaming=True))
+            _, session = await _call(client, {
+                "op": "ucp_checkout_create",
+                "line_items": [{"id": "prod_002", "name": "Headphones", "quantity": 1, "unit_price": 149.99}],
+            })
+            state, canceled = await _call(client, {"op": "ucp_checkout_cancel", "session_id": session["id"]})
+            assert state == TaskState.TASK_STATE_COMPLETED
+            assert canceled["id"] == session["id"] and canceled["status"] == "canceled"
+
+    with running_merchant():
+        asyncio.run(_run())
+
+
 def test_ucp_catalog_over_a2a_returns_ucp_shape():
     async def _run():
         async with httpx.AsyncClient(timeout=15) as hc:
