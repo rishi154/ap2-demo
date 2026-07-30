@@ -180,4 +180,17 @@ class ACPCheckoutService:
                 "merchant_name": _MERCHANT_NAME,
             }
         }
+
+        # P1: the merchant cryptographically attests the cart (merchant_authorization),
+        # which the processor verifies. Unsigned in dev if no merchant key is configured.
+        from app.ucp.cart_signing import merchant_signing_config, sign_cart_authorization
+
+        merchant_did, merchant_priv = merchant_signing_config()
+        if merchant_did and merchant_priv:
+            cart_mandate["merchant_authorization"] = sign_cart_authorization(
+                cart_id=session.id, amount=total_major, currency=session.currency.upper(),
+                merchant_name=_MERCHANT_NAME, merchant_did=merchant_did,
+                merchant_private_key=merchant_priv,
+            )
+
         return {AP2_CART_MANDATE_DATA_KEY: cart_mandate}
