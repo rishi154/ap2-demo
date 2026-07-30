@@ -1447,18 +1447,24 @@ document.addEventListener('DOMContentLoaded', async function() {
     initializeTabs();
     updateTransportUI();
     checkBackendStatus();
-    loadStoredKeys();
+    await loadStoredKeys();
     await updateAgentUserSelector();
     loadRegisteredEntities();
 });
 
-// Load stored keys from localStorage
-function loadStoredKeys() {
+// Load stored keys: metadata from localStorage, and restore each user's non-extractable
+// private key (CryptoKey) from IndexedDB (wallet custody). Legacy PEM keys still load.
+async function loadStoredKeys() {
     const stored = localStorage.getItem('userKeys');
-    if (stored) {
-        userKeys = JSON.parse(stored);
-        console.log('Loaded keys for users:', Object.keys(userKeys));
+    if (!stored) return;
+    userKeys = JSON.parse(stored);
+    for (const uid of Object.keys(userKeys)) {
+        try {
+            const key = await walletGet(uid);
+            if (key) userKeys[uid].private_key = key;   // CryptoKey from IndexedDB
+        } catch (e) { console.warn('wallet key restore failed for', uid, e.message); }
     }
+    console.log('Loaded keys for users:', Object.keys(userKeys));
 }
 
 
@@ -1986,9 +1992,15 @@ function displayAgentResult(result) {
 
 
 
-// Save keys to localStorage
+// Save keys to localStorage. The private key is a non-extractable CryptoKey persisted
+// in IndexedDB (see generateWallet) — never serialize it; store only metadata here.
 function saveKeys() {
-    localStorage.setItem('userKeys', JSON.stringify(userKeys));
+    const meta = {};
+    for (const [uid, k] of Object.entries(userKeys)) {
+        const { private_key, ...rest } = k;
+        meta[uid] = rest;
+    }
+    localStorage.setItem('userKeys', JSON.stringify(meta));
 }
 
 // Register new user with key generation
@@ -2004,13 +2016,13 @@ async function registerNewUser() {
     resultDiv.innerHTML = '<p>Generating keys and registering...</p>';
     
     try {
-        const response = await fetch(`${API_URL}/users/generate-keys?user_id=${userId}`, {
-            method: 'POST'
-        });
-        
-        const result = await response.json();
-        
-        if (response.ok) {
+        // Wallet custody (P0.1): generate a non-extractable key in the browser and
+        // register only the public key — the server never sees a private key.
+        const wallet = await generateWallet(userId);
+        const result = { did: wallet.did, user_id: userId,
+                         public_key: wallet.publicKeyPem, did_document: wallet.did_document };
+
+        if (true) {
             // Fetch a PaymentCredential from the bank issuer (SD-JWT)
             let paymentCredential = null;
             let credentialNote = '<span style="color:#6b7280;font-size:12px;">⚠ Credential issuer unavailable — will use fallback</span>';
@@ -2024,8 +2036,8 @@ async function registerNewUser() {
             // Store keys with DID and payment credential in memory and localStorage
             userKeys[userId] = {
                 did: result.did,
-                user_id: result.user_id,
-                private_key: result.private_key,
+                user_id: userId,
+                private_key: wallet.privateKey,   // non-extractable CryptoKey (also in IndexedDB)
                 public_key: result.public_key,
                 did_document: result.did_document,
                 payment_credential: paymentCredential
@@ -2056,10 +2068,7 @@ async function registerNewUser() {
                                 <summary style="cursor: pointer; font-size: 11px; color: #065f46;">View DID Document</summary>
                                 <pre style="background: #f9fafb; padding: 8px; margin-top: 5px; font-size: 9px; overflow-x: auto; border-radius: 3px;">${JSON.stringify(result.did_document, null, 2)}</pre>
                             </details>
-                            <details style="margin-top: 8px;">
-                                <summary style="cursor: pointer; font-size: 11px; color: #dc2626;">View Private Key (KEEP SECRET!)</summary>
-                                <pre style="background: #fee2e2; padding: 8px; margin-top: 5px; font-size: 9px; overflow-x: auto; border-radius: 3px;">${result.private_key}</pre>
-                            </details>
+                            <p style="font-size: 10px; color: #059669; margin-top: 8px;">🔒 Private key is a non-extractable wallet key in your browser (IndexedDB) — it was never sent to the server.</p>
                         </div>
                     </details>
                 </div>
