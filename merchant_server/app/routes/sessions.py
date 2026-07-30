@@ -23,14 +23,16 @@ from pydantic import BaseModel
 
 from app.ucp_auth import enforce_ucp_auth, _resolve_did_key, _extract_did
 from app.sd_jwt_verifier import verify_payment_credential, verify_mandate
+from app.ucp.session_store import make_session_store
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 PROCESSOR_URL = "http://localhost:8080"
 
-# In-memory session store — the merchant owns these
-checkout_sessions: Dict[str, dict] = {}
+# Session store — durable/shared SQLite when UCP_DB_PATH is set, else in-memory.
+# Dict-compatible so all `sid in checkout_sessions` / `checkout_sessions[sid]` sites work.
+checkout_sessions = make_session_store()
 idempotency_cache: Dict[str, dict] = {}
 
 
@@ -287,6 +289,7 @@ async def attach_ap2_mandate(
     }
     session["status"] = "ready_for_complete" if _is_ready(session) else "incomplete"
     session["updated_at"] = _now()
+    checkout_sessions[session_id] = session  # persist mutation (no-op for in-memory)
 
     return {
         **_session_response(session),
@@ -449,6 +452,8 @@ async def complete_checkout(
             "fraud_score": auth_result.get("fraud_score"),
         }
 
+    checkout_sessions[session_id] = session  # persist final session state (completed/canceled)
+
     if idempotency_key:
         idempotency_cache[idempotency_key] = response
 
@@ -464,4 +469,5 @@ async def cancel_checkout(session_id: str):
         raise HTTPException(status_code=409, detail="Cannot cancel a completed session")
     session["status"] = "canceled"
     session["updated_at"] = _now()
+    checkout_sessions[session_id] = session  # persist mutation (no-op for in-memory)
     return _session_response(session)
