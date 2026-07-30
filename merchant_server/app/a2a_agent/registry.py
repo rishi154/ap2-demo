@@ -62,6 +62,23 @@ async def _op_acp_checkout_complete(payload: dict) -> dict:
     return _ACP.complete_checkout_session(session_id, complete)
 
 
+# --- UCP checkout over A2A (dev.ucp.shopping.checkout via UCP's A2A transport) -----
+# Delegates to the same session core the REST route uses, so the UCP checkout
+# capability is served identically over REST and A2A.
+
+async def _op_ucp_checkout_create(payload: dict) -> dict:
+    from app.routes.sessions import CreateCheckoutRequest, create_ucp_session
+
+    ucp_agent = payload.pop("ucp_agent", None)
+    return create_ucp_session(CreateCheckoutRequest(**payload), ucp_agent=ucp_agent)
+
+
+async def _op_ucp_checkout_get(payload: dict) -> dict:
+    from app.routes.sessions import get_ucp_session
+
+    return get_ucp_session(payload["session_id"])
+
+
 # --------------------------------------------------------------------------- #
 # Shopping op handler (A2A client of the merchant agent)
 # --------------------------------------------------------------------------- #
@@ -158,6 +175,22 @@ MERCHANT = AgentSpec(
             handler=_op_acp_checkout_complete,
             tags=["checkout", "acp", "payment"],
             examples=['{"op":"acp_checkout_complete","checkout_session_id":"cs_...","complete":{"payment_data":{"token":"vt_..."}}}'],
+        ),
+        Skill(
+            id="ucp_checkout_create",
+            name="UCP: create checkout session",
+            description="dev.ucp.shopping.checkout over A2A — create a UCP checkout session.",
+            handler=_op_ucp_checkout_create,
+            tags=["checkout", "ucp"],
+            examples=['{"op":"ucp_checkout_create","line_items":[{"id":"prod_001","name":"Shoes","quantity":1,"unit_price":89.99}]}'],
+        ),
+        Skill(
+            id="ucp_checkout_get",
+            name="UCP: get checkout session",
+            description="dev.ucp.shopping.checkout over A2A — fetch a UCP checkout session.",
+            handler=_op_ucp_checkout_get,
+            tags=["checkout", "ucp"],
+            examples=['{"op":"ucp_checkout_get","session_id":"cs_..."}'],
         ),
     ],
 )

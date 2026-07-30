@@ -141,21 +141,13 @@ def _is_ready(session: dict) -> bool:
 # Endpoints
 # ---------------------------------------------------------------------------
 
-@router.post("/checkout-sessions", status_code=201)
-async def create_checkout(
-    request: Request,
-    req: CreateCheckoutRequest,
-    ucp_agent: Optional[str] = Header(None, alias="UCP-Agent"),
-    x_signature: Optional[str] = Header(None, alias="X-Signature"),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-    request_id: Optional[str] = Header(None, alias="Request-Id"),
-):
-    """Create a UCP checkout session. The merchant owns and stores this session."""
-    await enforce_ucp_auth(request, ucp_agent, x_signature)
+# --------------------------------------------------------------------------- #
+# Transport-agnostic checkout core — shared by the REST routes and the A2A binding
+# (app/a2a_agent so the same UCP checkout capability is served over both transports).
+# --------------------------------------------------------------------------- #
 
-    if idempotency_key and idempotency_key in idempotency_cache:
-        return idempotency_cache[idempotency_key]
-
+def create_ucp_session(req: CreateCheckoutRequest, ucp_agent: Optional[str] = None) -> dict:
+    """Create + store a UCP checkout session and return its UCP response."""
     items = []
     for item in req.line_items:
         d = item.dict()
@@ -167,7 +159,6 @@ async def create_checkout(
         "id": session_id,
         "status": "incomplete",
         "line_items": items,
-        # Merchant computes totals from its own catalog prices
         "totals": _compute_totals(items),
         "buyer": req.buyer.dict() if req.buyer else None,
         "payment": req.payment.dict() if req.payment else None,
@@ -201,6 +192,33 @@ async def create_checkout(
         response["ap2_credential_formats"] = ["sd-jwt"]
         response["ap2_mode"] = True
 
+    return response
+
+
+def get_ucp_session(session_id: str) -> dict:
+    """Return a stored UCP checkout session's response, or 404."""
+    if session_id not in checkout_sessions:
+        raise HTTPException(status_code=404, detail="Checkout session not found")
+    return _session_response(checkout_sessions[session_id])
+
+
+@router.post("/checkout-sessions", status_code=201)
+async def create_checkout(
+    request: Request,
+    req: CreateCheckoutRequest,
+    ucp_agent: Optional[str] = Header(None, alias="UCP-Agent"),
+    x_signature: Optional[str] = Header(None, alias="X-Signature"),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    request_id: Optional[str] = Header(None, alias="Request-Id"),
+):
+    """Create a UCP checkout session (REST transport). The merchant owns the session."""
+    await enforce_ucp_auth(request, ucp_agent, x_signature)
+
+    if idempotency_key and idempotency_key in idempotency_cache:
+        return idempotency_cache[idempotency_key]
+
+    response = create_ucp_session(req, ucp_agent)
+
     if idempotency_key:
         idempotency_cache[idempotency_key] = response
 
@@ -209,9 +227,7 @@ async def create_checkout(
 
 @router.get("/checkout-sessions/{session_id}")
 async def get_checkout(session_id: str):
-    if session_id not in checkout_sessions:
-        raise HTTPException(status_code=404, detail="Checkout session not found")
-    return _session_response(checkout_sessions[session_id])
+    return get_ucp_session(session_id)
 
 
 @router.get("/checkout-sessions/{session_id}/fraud-preview")
